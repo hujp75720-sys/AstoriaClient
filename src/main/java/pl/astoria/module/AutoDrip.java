@@ -40,7 +40,7 @@ public class AutoDrip extends Module {
         mc.player.setSneaking(true);
         if (mc.getNetworkHandler() != null) {
             mc.getNetworkHandler().sendPacket(
-                    new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.START_SNEAKING)
+                    new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.PRESS_SHIFT_KEY)
             );
         }
     }
@@ -52,7 +52,7 @@ public class AutoDrip extends Module {
         }
         if (mc.getNetworkHandler() != null) {
             mc.getNetworkHandler().sendPacket(
-                    new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.STOP_SNEAKING)
+                    new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.RELEASE_SHIFT_KEY)
             );
         }
     }
@@ -160,12 +160,10 @@ public class AutoDrip extends Module {
         }
 
         if (step == 0) {
-            // 1. Shift + kliknięcie na klapę
             clickTrapdoor(mc, activeTrap, true);
             step = 1;
             cd = delay;
         } else {
-            // 2. Rozłożenie / otwarcie klapy, żeby spuściło
             clickTrapdoor(mc, activeTrap, false);
             step = 0;
             activeTrap = findNearestTrapdoor(mc);

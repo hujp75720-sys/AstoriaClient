@@ -37,12 +37,13 @@ public class AutoHouse extends Module {
     @Override
     public void onDisable() {
         restoreSlot();
+        cd = 0;
         super.onDisable();
     }
 
     private void restoreSlot() {
         MinecraftClient mc = MinecraftClient.getInstance();
-        if (savedSlot != -1 && mc.player != null) {
+        if (savedSlot != -1 && mc != null && mc.player != null) {
             if (mc.player.getInventory().selectedSlot != savedSlot) {
                 mc.player.getInventory().selectedSlot = savedSlot;
                 if (mc.getNetworkHandler() != null) {
@@ -57,8 +58,12 @@ public class AutoHouse extends Module {
         if (mc.player == null) return -1;
         var inv = mc.player.getInventory();
         for (String id : blocks) {
-            Identifier parsed = Identifier.tryParse(id);
-            if (parsed == null) continue;
+            Identifier parsed;
+            try {
+                parsed = new Identifier(id);
+            } catch (Exception e) {
+                continue;
+            }
             Item item = Registries.ITEM.get(parsed);
             if (item == Items.AIR) continue;
             for (int i = 0; i < 9; i++) {
@@ -72,12 +77,14 @@ public class AutoHouse extends Module {
 
     private PlayerEntity target(MinecraftClient mc) {
         if (mc.world == null || mc.player == null) return null;
+        double maxDist = num("Zasieg") + 2.0;
+        Box searchBox = mc.player.getBoundingBox().expand(maxDist);
+
         PlayerEntity best = null;
         double bd = Double.MAX_VALUE;
-        double maxDist = num("Zasieg") + 2.0;
 
-        for (Entity e : mc.world.getEntities()) {
-            if (!(e instanceof PlayerEntity p) || p == mc.player || !p.isAlive() || p.isSpectator()) continue;
+        for (PlayerEntity p : mc.world.getEntitiesByClass(PlayerEntity.class, searchBox, e -> true)) {
+            if (p == mc.player || !p.isAlive() || p.isSpectator()) continue;
             if (pl.astoria.Friends.is(p.getName().getString())) continue;
             double d = mc.player.distanceTo(p);
             if (d <= maxDist && d < bd) {
@@ -88,13 +95,13 @@ public class AutoHouse extends Module {
         return best;
     }
 
-    private boolean canPlaceAt(MinecraftClient mc, BlockPos pos) {
+    private boolean canPlaceAt(MinecraftClient mc, BlockPos pos, List<Entity> nearbyEntities) {
         if (mc.world == null || mc.player == null) return false;
         if (!mc.world.getBlockState(pos).isReplaceable()) return false;
         if (mc.player.getEyePos().distanceTo(Vec3d.ofCenter(pos)) > num("Zasieg")) return false;
 
         Box blockBox = new Box(pos);
-        for (Entity e : mc.world.getEntities()) {
+        for (Entity e : nearbyEntities) {
             if (!e.isAlive() || e.isSpectator()) continue;
             if (e.getBoundingBox().intersects(blockBox)) {
                 return false;
@@ -132,6 +139,7 @@ public class AutoHouse extends Module {
         }
 
         BlockPos base = t.getBlockPos();
+        List<Entity> nearbyEntities = mc.world.getOtherEntities(null, new Box(base).expand(2.5));
         List<BlockPos> todo = new ArrayList<>();
 
         for (int dy = 0; dy <= 2; dy++) {
@@ -140,7 +148,7 @@ public class AutoHouse extends Module {
                     boolean wall = Math.abs(dx) == 1 || Math.abs(dz) == 1;
                     if (dy < 2 && !wall) continue;
                     BlockPos p = base.add(dx, dy, dz);
-                    if (canPlaceAt(mc, p)) {
+                    if (canPlaceAt(mc, p, nearbyEntities)) {
                         todo.add(p);
                     }
                 }
@@ -173,7 +181,7 @@ public class AutoHouse extends Module {
             return;
         }
 
-        // Nie przerywaj bicia — stawiaj blok w ticku, gdy nie klikasz lewym przyciskiem myszy
+        // Gdy trzymasz lewy przycisk (bicie), daj pierwszeństwo uderzeniu
         if (mc.options.attackKey.isPressed()) {
             return;
         }
@@ -190,9 +198,6 @@ public class AutoHouse extends Module {
                 if (mc.player.getEyePos().distanceTo(hit) > num("Zasieg")) continue;
 
                 float[] rot = getRotations(mc, hit);
-                mc.player.setYaw(rot[0]);
-                mc.player.setPitch(rot[1]);
-
                 if (mc.getNetworkHandler() != null) {
                     mc.getNetworkHandler().sendPacket(
                             new PlayerMoveC2SPacket.LookAndOnGround(rot[0], rot[1], mc.player.isOnGround())
@@ -205,6 +210,7 @@ public class AutoHouse extends Module {
                         new BlockHitResult(hit, side, neighbor, false)
                 );
                 mc.player.swingHand(Hand.MAIN_HAND);
+
                 cd = Math.max(1, (int) num("Opoznienie"));
                 return;
             }
