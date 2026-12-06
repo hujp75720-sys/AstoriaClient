@@ -12,6 +12,7 @@ public class Tracers extends Module {
     public Tracers() {
         super("Tracers", "Linie do graczy", "Render");
         nums.put("Zasieg", 512.0);
+        nums.put("Od dolu", 1.0);
     }
 
     private static void quad(BufferBuilder b, Matrix4f m, float x1, float y1, float x2, float y2, float x3, float y3, float x4, float y4, float r, float g, float bl) {
@@ -27,6 +28,7 @@ public class Tracers extends Module {
         if (mc.world == null || mc.player == null) return;
         int w = mc.getWindow().getScaledWidth(), h = mc.getWindow().getScaledHeight();
         double cx = w / 2.0, cy = h / 2.0;
+        double sy = num("Od dolu") > 0 ? h - 2 : cy;
         Matrix4f mat = g.getMatrices().peek().getPositionMatrix();
         RenderSystem.setShader(GameRenderer::getPositionColorProgram);
         RenderSystem.enableBlend();
@@ -42,12 +44,12 @@ public class Tracers extends Module {
             double dx = pr[3], dy = pr[4];
             double t = Math.min(1.0, Math.min((cx - 4) / Math.max(1e-6, Math.abs(dx)), (cy - 4) / Math.max(1e-6, Math.abs(dy))));
             float ex = (float) (cx + dx * t), ey = (float) (cy + dy * t);
-            float len = (float) Math.max(1e-3, Math.hypot(ex - cx, ey - cy));
-            float nx = (float) (-(ey - cy) / len), ny = (float) ((ex - cx) / len);
+            float len = (float) Math.max(1e-3, Math.hypot(ex - cx, ey - sy));
+            float nx = (float) (-(ey - sy) / len), ny = (float) ((ex - cx) / len);
             float far = (float) Math.min(1.0, dist / 80.0);
             float r = 1f, gr = 0.25f + 0.4f * far, bl = 0.35f + 0.65f * far;
             if (pl.astoria.Friends.is(p.getName().getString())) { r = 0.3f; gr = 1f; bl = 0.45f; }
-            quad(b, mat, (float) cx + nx, (float) cy + ny, (float) cx - nx, (float) cy - ny, ex - nx, ey - ny, ex + nx, ey + ny, r, gr, bl);
+            quad(b, mat, (float) cx + nx, (float) sy + ny, (float) cx - nx, (float) sy - ny, ex - nx, ey - ny, ex + nx, ey + ny, r, gr, bl);
             quad(b, mat, ex - 3, ey - 3, ex - 3, ey + 3, ex + 3, ey + 3, ex + 3, ey - 3, r, gr, bl);
             any = true;
         }

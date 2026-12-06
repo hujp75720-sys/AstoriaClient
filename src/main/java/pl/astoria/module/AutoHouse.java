@@ -16,11 +16,13 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class AutoHouse extends Module {
+    private int cd = 0;
     public AutoHouse() {
         super("AutoDomek", "Zamyka najblizszego gracza w domku", "Utility");
         usesBlocks = true;
         nums.put("Zasieg", 4.5);
-        nums.put("Bloki na tick", 2.0);
+        nums.put("Bloki na tick", 1.0);
+        nums.put("Opoznienie", 3.0);
         blocks.add("minecraft:obsidian");
     }
 
@@ -48,6 +50,7 @@ public class AutoHouse extends Module {
     @Override
     public void onTick(MinecraftClient mc) {
         if (mc.currentScreen != null) return;
+        if (cd > 0) { cd--; return; }
         PlayerEntity t = target(mc);
         if (t == null) return;
         BlockPos base = t.getBlockPos();
@@ -82,5 +85,6 @@ public class AutoHouse extends Module {
             }
         }
         mc.player.getInventory().selectedSlot = prev;
+        cd = (int) num("Opoznienie");
     }
 }

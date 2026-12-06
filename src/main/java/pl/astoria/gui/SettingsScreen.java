@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.Set;
 
 public class SettingsScreen extends Screen {
-    private static final Set<String> BOOL = Set.of("Tylko gracze", "Pokaz dystans");
+    private static final Set<String> BOOL = Set.of("Tylko gracze", "Pokaz dystans", "Od dolu");
     private final Screen parent;
     private final Module m;
     private TextFieldWidget field;
@@ -47,6 +47,41 @@ public class SettingsScreen extends Screen {
     private void adjust(String k, double d) {
         m.nums.put(k, Math.max(0, Math.round((m.num(k) + d) * 100) / 100.0));
         if (m instanceof XRay) XRay.reload();
+    }
+
+
+    private List<String> suggestions() {
+        List<String> out = new ArrayList<>();
+        if (field == null) return out;
+        String t = field.getText().trim().toLowerCase().replace("minecraft:", "");
+        if (t.isEmpty()) return out;
+        List<String> starts = new ArrayList<>(), contains = new ArrayList<>();
+        for (Identifier id : Registries.BLOCK.getIds()) {
+            String path = id.getPath();
+            if (path.startsWith(t)) starts.add(id.toString());
+            else if (path.contains(t)) contains.add(id.toString());
+        }
+        java.util.Collections.sort(starts);
+        java.util.Collections.sort(contains);
+        out.addAll(starts);
+        out.addAll(contains);
+        return out.size() > 8 ? new ArrayList<>(out.subList(0, 8)) : out;
+    }
+
+    private void addId(String id) {
+        if (!m.blocks.contains(id)) m.blocks.add(id);
+        status = "";
+        if (m instanceof XRay) XRay.reload();
+    }
+
+    @Override
+    public boolean keyPressed(int key, int scan, int mods) {
+        if (key == 257 && field != null && field.isFocused()) {
+            List<String> s = suggestions();
+            if (!s.isEmpty()) { addId(s.get(0)); field.setText(""); } else addBlock();
+            return true;
+        }
+        return super.keyPressed(key, scan, mods);
     }
 
     private void addBlock() {
@@ -83,13 +118,17 @@ public class SettingsScreen extends Screen {
         }
         if (m.usesBlocks) {
             Ui.btn(g, textRenderer, px + pw - 14 - 56, rowsEnd() + 3, 56, 20, "Dodaj", mx, my);
-            g.drawText(textRenderer, status.isEmpty() ? "Bloki (kliknij, aby usunac):" : status, px + 16, rowsEnd() + 30, 0xFF8F88A0, false);
+            List<String> sug = suggestions();
+            boolean typing = !sug.isEmpty();
+            List<String> show = typing ? sug : m.blocks;
+            String head = typing ? "Podpowiedzi (kliknij, aby dodac):" : (status.isEmpty() ? "Bloki (kliknij, aby usunac):" : status);
+            g.drawText(textRenderer, head, px + 16, rowsEnd() + 30, 0xFF8F88A0, false);
             int by = rowsEnd() + 44;
-            for (int i = 0; i < Math.min(8, m.blocks.size()); i++) {
-                g.drawText(textRenderer, m.blocks.get(i).replace("minecraft:", ""), px + 20, by, 0xFFC4B5FD, false);
+            for (int i = 0; i < Math.min(8, show.size()); i++) {
+                g.drawText(textRenderer, show.get(i).replace("minecraft:", ""), px + 20, by, typing ? 0xFF7DB4FF : 0xFFC4B5FD, false);
                 by += 13;
             }
-            if (m.blocks.size() > 8) g.drawText(textRenderer, "... +" + (m.blocks.size() - 8), px + 20, by, 0xFF8F88A0, false);
+            if (!typing && m.blocks.size() > 8) g.drawText(textRenderer, "... +" + (m.blocks.size() - 8), px + 20, by, 0xFF8F88A0, false);
         }
         Ui.btn(g, textRenderer, px + pw / 2 - 35, py + ph - 28, 70, 20, "Wroc", mx, my);
         super.render(g, mx, my, d);
@@ -110,11 +149,14 @@ public class SettingsScreen extends Screen {
         }
         if (m.usesBlocks) {
             if (Ui.over(mx, my, px + pw - 14 - 56, rowsEnd() + 3, 56, 20)) { addBlock(); return true; }
+            List<String> sug = suggestions();
+            boolean typing = !sug.isEmpty();
+            List<String> show = typing ? sug : m.blocks;
             int by = rowsEnd() + 44;
-            for (int i = 0; i < Math.min(8, m.blocks.size()); i++) {
+            for (int i = 0; i < Math.min(8, show.size()); i++) {
                 if (Ui.over(mx, my, px + 16, by - 2, pw - 32, 13)) {
-                    m.blocks.remove(i);
-                    if (m instanceof XRay) XRay.reload();
+                    if (typing) { addId(show.get(i)); field.setText(""); }
+                    else { m.blocks.remove(i); if (m instanceof XRay) XRay.reload(); }
                     return true;
                 }
                 by += 13;

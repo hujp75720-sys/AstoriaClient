@@ -51,6 +51,7 @@ public class Ui {
             case "NameTags" -> Items.NAME_TAG;
             case "AutoDrip" -> Items.POINTED_DRIPSTONE;
             case "Znajomi" -> Items.PLAYER_HEAD;
+            case "Freecam" -> Items.ELYTRA;
             default -> Items.PAPER;
         };
     }

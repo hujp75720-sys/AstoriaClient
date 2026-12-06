@@ -9,6 +9,7 @@ public class ModuleManager {
     public final KillAura aura = add(new KillAura());
     public final AutoHouse autoHouse = add(new AutoHouse());
     public final AutoDrip autoDrip = add(new AutoDrip());
+    public final Freecam freecam = add(new Freecam());
     public final XRay xray = add(new XRay());
     public final NameTags nameTags = add(new NameTags());
 
