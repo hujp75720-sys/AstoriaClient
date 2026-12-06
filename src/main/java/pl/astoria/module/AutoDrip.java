@@ -3,8 +3,8 @@ package pl.astoria.module;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.TrapdoorBlock;
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.item.Items;
-import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
+import net.minecraft.network.packet.c2s.play.ClientCommandC2SPacket;
+import net.minecraft.network.packet.c2s.play.PlayerMoveC2SPacket;
 import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.BlockPos;
@@ -18,70 +18,113 @@ import java.util.List;
 
 public class AutoDrip extends Module {
     private int cd = 0;
+    private int step = 0;
+    private BlockPos activeTrap = null;
 
     public AutoDrip() {
-        super("AutoDrip", "Automatycznie spuszcza dripstone spod klap", "Combat");
-        nums.put("Zasieg", 4.5);
-        nums.put("Bloki na tick", 2.0);
+        super("AutoDrip", "Shift-klika klape i szybko ja rozklada zeby spuscic dripy", "Combat");
+        nums.put("Zasieg", 4.2);
         nums.put("Opoznienie", 1.0);
     }
 
-    private int findDripSlot(MinecraftClient mc) {
-        if (mc.player == null) return -1;
-        var inv = mc.player.getInventory();
-        for (int i = 0; i < 9; i++) {
-            if (!inv.getStack(i).isEmpty() && inv.getStack(i).getItem() == Items.POINTED_DRIPSTONE) {
-                return i;
-            }
-        }
-        return -1;
+    @Override
+    public void onDisable() {
+        stopSneak(MinecraftClient.getInstance());
+        activeTrap = null;
+        step = 0;
+        super.onDisable();
     }
 
-    private void faceVec(MinecraftClient mc, Vec3d target) {
+    private void startSneak(MinecraftClient mc) {
         if (mc.player == null) return;
+        mc.player.setSneaking(true);
+        if (mc.getNetworkHandler() != null) {
+            mc.getNetworkHandler().sendPacket(
+                    new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.START_SNEAKING)
+            );
+        }
+    }
+
+    private void stopSneak(MinecraftClient mc) {
+        if (mc.player == null) return;
+        if (mc.player.isSneaking()) {
+            mc.player.setSneaking(false);
+        }
+        if (mc.getNetworkHandler() != null) {
+            mc.getNetworkHandler().sendPacket(
+                    new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.STOP_SNEAKING)
+            );
+        }
+    }
+
+    private float[] getRotations(MinecraftClient mc, Vec3d targetVec) {
         Vec3d eye = mc.player.getEyePos();
-        double dx = target.x - eye.x;
-        double dy = target.y - eye.y;
-        double dz = target.z - eye.z;
+        double dx = targetVec.x - eye.x;
+        double dy = targetVec.y - eye.y;
+        double dz = targetVec.z - eye.z;
         double horiz = Math.sqrt(dx * dx + dz * dz);
 
-        float yaw = (float) (MathHelper.atan2(dz, dx) * (180.0 / Math.PI)) - 90.0f;
-        float pitch = (float) -(MathHelper.atan2(dy, horiz) * (180.0 / Math.PI));
-
-        mc.player.setYaw(MathHelper.wrapDegrees(yaw));
-        mc.player.setPitch(MathHelper.clamp(pitch, -90.0f, 90.0f));
+        float yaw = MathHelper.wrapDegrees((float) (MathHelper.atan2(dz, dx) * (180.0 / Math.PI)) - 90.0f);
+        float pitch = MathHelper.clamp((float) -(MathHelper.atan2(dy, horiz) * (180.0 / Math.PI)), -90.0f, 90.0f);
+        return new float[]{yaw, pitch};
     }
 
-    private List<BlockPos> findTrapdoorSupportTargets(MinecraftClient mc) {
-        List<BlockPos> targets = new ArrayList<>();
-        if (mc.player == null || mc.world == null) return targets;
-
+    private BlockPos findNearestTrapdoor(MinecraftClient mc) {
+        if (mc.player == null || mc.world == null) return null;
         int r = (int) Math.ceil(num("Zasieg"));
         BlockPos origin = mc.player.getBlockPos();
         double maxDist = num("Zasieg");
 
+        List<BlockPos> found = new ArrayList<>();
         for (int dx = -r; dx <= r; dx++) {
             for (int dy = -r; dy <= r; dy++) {
                 for (int dz = -r; dz <= r; dz++) {
-                    BlockPos trapPos = origin.add(dx, dy, dz);
-                    BlockState state = mc.world.getBlockState(trapPos);
-                    if (!(state.getBlock() instanceof TrapdoorBlock)) continue;
-
-                    BlockPos belowPos = trapPos.down();
-                    if (!mc.world.getBlockState(belowPos).isReplaceable()) continue;
-
-                    Vec3d belowCenter = Vec3d.ofCenter(belowPos);
-                    if (mc.player.getEyePos().distanceTo(belowCenter) <= maxDist) {
-                        targets.add(trapPos);
+                    BlockPos pos = origin.add(dx, dy, dz);
+                    BlockState state = mc.world.getBlockState(pos);
+                    if (state.getBlock() instanceof TrapdoorBlock) {
+                        Vec3d center = Vec3d.ofCenter(pos);
+                        if (mc.player.getEyePos().distanceTo(center) <= maxDist) {
+                            found.add(pos);
+                        }
                     }
                 }
             }
         }
 
-        targets.sort(Comparator.comparingDouble(
-                pos -> mc.player.getEyePos().squaredDistanceTo(Vec3d.of(pos).add(0.5, 0.0, 0.5))
+        found.sort(Comparator.comparingDouble(
+                pos -> mc.player.getEyePos().squaredDistanceTo(Vec3d.ofCenter(pos))
         ));
-        return targets;
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    private void clickTrapdoor(MinecraftClient mc, BlockPos pos, boolean sneak) {
+        Vec3d hit = Vec3d.ofCenter(pos).add(0.0, 0.25, 0.0);
+        float[] rot = getRotations(mc, hit);
+        mc.player.setYaw(rot[0]);
+        mc.player.setPitch(rot[1]);
+
+        if (mc.getNetworkHandler() != null) {
+            mc.getNetworkHandler().sendPacket(
+                    new PlayerMoveC2SPacket.LookAndOnGround(rot[0], rot[1], mc.player.isOnGround())
+            );
+        }
+
+        if (sneak) {
+            startSneak(mc);
+        } else {
+            stopSneak(mc);
+        }
+
+        mc.interactionManager.interactBlock(
+                mc.player,
+                Hand.MAIN_HAND,
+                new BlockHitResult(hit, Direction.UP, pos, false)
+        );
+        mc.player.swingHand(Hand.MAIN_HAND);
+
+        if (sneak) {
+            stopSneak(mc);
+        }
     }
 
     @Override
@@ -94,49 +137,39 @@ public class AutoDrip extends Module {
             return;
         }
 
-        int slot = findDripSlot(mc);
-        if (slot < 0) return;
+        int delay = Math.max(1, (int) num("Opoznienie"));
 
-        List<BlockPos> trapdoors = findTrapdoorSupportTargets(mc);
-        if (trapdoors.isEmpty()) return;
+        if (activeTrap == null || !(mc.world.getBlockState(activeTrap).getBlock() instanceof TrapdoorBlock)) {
+            activeTrap = findNearestTrapdoor(mc);
+            step = 0;
+        }
 
-        int prevSlot = mc.player.getInventory().selectedSlot;
-        int maxPerTick = Math.max(1, (int) num("Bloki na tick"));
-        int placed = 0;
+        if (activeTrap == null) {
+            stopSneak(mc);
+            return;
+        }
 
-        if (prevSlot != slot) {
-            mc.player.getInventory().selectedSlot = slot;
-            if (mc.getNetworkHandler() != null) {
-                mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(slot));
+        Vec3d center = Vec3d.ofCenter(activeTrap);
+        if (mc.player.getEyePos().distanceTo(center) > num("Zasieg")) {
+            activeTrap = findNearestTrapdoor(mc);
+            step = 0;
+            if (activeTrap == null) {
+                stopSneak(mc);
+                return;
             }
         }
 
-        for (BlockPos trapPos : trapdoors) {
-            if (placed >= maxPerTick) break;
-
-            BlockPos belowPos = trapPos.down();
-            if (!mc.world.getBlockState(belowPos).isReplaceable()) continue;
-
-            // Punkt na spodniej ścianie klapy (kierunek w dół: Direction.DOWN)
-            Vec3d hitPos = new Vec3d(trapPos.getX() + 0.5, trapPos.getY(), trapPos.getZ() + 0.5);
-
-            faceVec(mc, hitPos);
-            mc.interactionManager.interactBlock(
-                    mc.player,
-                    Hand.MAIN_HAND,
-                    new BlockHitResult(hitPos, Direction.DOWN, trapPos, false)
-            );
-            mc.player.swingHand(Hand.MAIN_HAND);
-            placed++;
+        if (step == 0) {
+            // 1. Shift + kliknięcie na klapę
+            clickTrapdoor(mc, activeTrap, true);
+            step = 1;
+            cd = delay;
+        } else {
+            // 2. Rozłożenie / otwarcie klapy, żeby spuściło
+            clickTrapdoor(mc, activeTrap, false);
+            step = 0;
+            activeTrap = findNearestTrapdoor(mc);
+            cd = delay;
         }
-
-        if (mc.player.getInventory().selectedSlot != prevSlot) {
-            mc.player.getInventory().selectedSlot = prevSlot;
-            if (mc.getNetworkHandler() != null) {
-                mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(prevSlot));
-            }
-        }
-
-        cd = Math.max(0, (int) num("Opoznienie"));
     }
 }

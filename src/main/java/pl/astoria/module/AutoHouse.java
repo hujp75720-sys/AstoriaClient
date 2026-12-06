@@ -5,6 +5,7 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.Items;
+import net.minecraft.network.packet.c2s.play.PlayerMoveC2SPacket;
 import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
 import net.minecraft.registry.Registries;
 import net.minecraft.util.Hand;
@@ -22,14 +23,34 @@ import java.util.List;
 
 public class AutoHouse extends Module {
     private int cd = 0;
+    private int savedSlot = -1;
 
     public AutoHouse() {
         super("AutoDomek", "Zamyka najblizszego gracza w domku", "Utility");
         usesBlocks = true;
-        nums.put("Zasieg", 4.5);
+        nums.put("Zasieg", 4.2);
         nums.put("Bloki na tick", 1.0);
-        nums.put("Opoznienie", 3.0);
+        nums.put("Opoznienie", 1.0);
         blocks.add("minecraft:obsidian");
+    }
+
+    @Override
+    public void onDisable() {
+        restoreSlot();
+        super.onDisable();
+    }
+
+    private void restoreSlot() {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (savedSlot != -1 && mc.player != null) {
+            if (mc.player.getInventory().selectedSlot != savedSlot) {
+                mc.player.getInventory().selectedSlot = savedSlot;
+                if (mc.getNetworkHandler() != null) {
+                    mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(savedSlot));
+                }
+            }
+            savedSlot = -1;
+        }
     }
 
     private int slotFor(MinecraftClient mc) {
@@ -68,11 +89,10 @@ public class AutoHouse extends Module {
     }
 
     private boolean canPlaceAt(MinecraftClient mc, BlockPos pos) {
-        if (mc.world == null) return false;
+        if (mc.world == null || mc.player == null) return false;
         if (!mc.world.getBlockState(pos).isReplaceable()) return false;
         if (mc.player.getEyePos().distanceTo(Vec3d.ofCenter(pos)) > num("Zasieg")) return false;
 
-        // Nie stawiaj bloku dokładnie w hitboxie żadnego żywego bytu
         Box blockBox = new Box(pos);
         for (Entity e : mc.world.getEntities()) {
             if (!e.isAlive() || e.isSpectator()) continue;
@@ -83,32 +103,33 @@ public class AutoHouse extends Module {
         return true;
     }
 
-    private void faceVec(MinecraftClient mc, Vec3d targetVec) {
-        if (mc.player == null) return;
+    private float[] getRotations(MinecraftClient mc, Vec3d targetVec) {
         Vec3d eye = mc.player.getEyePos();
         double dx = targetVec.x - eye.x;
         double dy = targetVec.y - eye.y;
         double dz = targetVec.z - eye.z;
         double horiz = Math.sqrt(dx * dx + dz * dz);
 
-        float yaw = (float) (MathHelper.atan2(dz, dx) * (180.0 / Math.PI)) - 90.0f;
-        float pitch = (float) -(MathHelper.atan2(dy, horiz) * (180.0 / Math.PI));
-
-        mc.player.setYaw(MathHelper.wrapDegrees(yaw));
-        mc.player.setPitch(MathHelper.clamp(pitch, -90.0f, 90.0f));
+        float yaw = MathHelper.wrapDegrees((float) (MathHelper.atan2(dz, dx) * (180.0 / Math.PI)) - 90.0f);
+        float pitch = MathHelper.clamp((float) -(MathHelper.atan2(dy, horiz) * (180.0 / Math.PI)), -90.0f, 90.0f);
+        return new float[]{yaw, pitch};
     }
 
     @Override
     public void onTick(MinecraftClient mc) {
         if (mc.player == null || mc.world == null || mc.interactionManager == null) return;
         if (mc.currentScreen != null) return;
+
         if (cd > 0) {
             cd--;
             return;
         }
 
         PlayerEntity t = target(mc);
-        if (t == null) return;
+        if (t == null) {
+            restoreSlot();
+            return;
+        }
 
         BlockPos base = t.getBlockPos();
         List<BlockPos> todo = new ArrayList<>();
@@ -126,58 +147,67 @@ public class AutoHouse extends Module {
             }
         }
 
-        if (todo.isEmpty()) return;
+        if (todo.isEmpty()) {
+            restoreSlot();
+            return;
+        }
 
-        // Buduj od dołu i bliżej gracza
         todo.sort(Comparator.comparingInt(BlockPos::getY)
                 .thenComparingDouble(p -> mc.player.getEyePos().squaredDistanceTo(Vec3d.ofCenter(p))));
 
         int slot = slotFor(mc);
-        if (slot < 0) return;
+        if (slot < 0) {
+            restoreSlot();
+            return;
+        }
 
-        int prev = mc.player.getInventory().selectedSlot;
-        int maxPerTick = Math.max(1, (int) num("Bloki na tick"));
-        int placed = 0;
-
-        if (prev != slot) {
+        if (mc.player.getInventory().selectedSlot != slot) {
+            if (savedSlot == -1) {
+                savedSlot = mc.player.getInventory().selectedSlot;
+            }
             mc.player.getInventory().selectedSlot = slot;
             if (mc.getNetworkHandler() != null) {
                 mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(slot));
             }
+            cd = 1;
+            return;
+        }
+
+        // Nie przerywaj bicia — stawiaj blok w ticku, gdy nie klikasz lewym przyciskiem myszy
+        if (mc.options.attackKey.isPressed()) {
+            return;
         }
 
         for (BlockPos p : todo) {
-            if (placed >= maxPerTick) break;
-
             for (Direction d : Direction.values()) {
                 BlockPos neighbor = p.offset(d);
                 var neighborState = mc.world.getBlockState(neighbor);
                 if (neighborState.isReplaceable() || neighborState.isAir()) continue;
 
-                Vec3d hit = Vec3d.ofCenter(neighbor)
-                        .add(Vec3d.of(d.getOpposite().getVector()).multiply(0.5));
+                Direction side = d.getOpposite();
+                Vec3d hit = Vec3d.ofCenter(neighbor).add(Vec3d.of(side.getVector()).multiply(0.5));
 
-                if (mc.player.getEyePos().distanceTo(hit) > num("Zasieg") + 0.5) continue;
+                if (mc.player.getEyePos().distanceTo(hit) > num("Zasieg")) continue;
 
-                faceVec(mc, hit);
+                float[] rot = getRotations(mc, hit);
+                mc.player.setYaw(rot[0]);
+                mc.player.setPitch(rot[1]);
+
+                if (mc.getNetworkHandler() != null) {
+                    mc.getNetworkHandler().sendPacket(
+                            new PlayerMoveC2SPacket.LookAndOnGround(rot[0], rot[1], mc.player.isOnGround())
+                    );
+                }
+
                 mc.interactionManager.interactBlock(
                         mc.player,
                         Hand.MAIN_HAND,
-                        new BlockHitResult(hit, d.getOpposite(), neighbor, false)
+                        new BlockHitResult(hit, side, neighbor, false)
                 );
                 mc.player.swingHand(Hand.MAIN_HAND);
-                placed++;
-                break;
+                cd = Math.max(1, (int) num("Opoznienie"));
+                return;
             }
         }
-
-        if (mc.player.getInventory().selectedSlot != prev) {
-            mc.player.getInventory().selectedSlot = prev;
-            if (mc.getNetworkHandler() != null) {
-                mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(prev));
-            }
-        }
-
-        cd = Math.max(0, (int) num("Opoznienie"));
     }
 }
