@@ -10,35 +10,47 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class Hud {
-    public static int x = 8, y = 8, w = 150, h = 30;
-    private static final int ACC = 0xFFA855F7;
+    public static int x = 8, y = 8, w = 170, h = 30;
+    public static float scale = 1f;
 
     public static String keyName(int key) {
-        if (key < 0) return "-";
+        if (key < 0) return "BRAK";
         return InputUtil.fromKeyCode(key, -1).getLocalizedText().getString().toUpperCase();
     }
+
+    public static int sw() { return (int) (w * scale); }
+    public static int sh() { return (int) (h * scale); }
 
     public static void render(DrawContext g, boolean editing) {
         MinecraftClient mc = MinecraftClient.getInstance();
         List<Module> list = new ArrayList<>();
-        for (Module m : AstoriaClient.modules.all) if (editing || m.enabled) list.add(m);
+        for (Module m : AstoriaClient.modules.all) if (editing || m.enabled || m.key >= 0) list.add(m);
         int rowH = 24;
-        w = 150;
-        h = 30 + list.size() * rowH + 2;
-        if (list.isEmpty()) h = 28;
-        Ui.glow(g, x, y, x + w, y + h, 6, 0xA855F7);
-        Ui.rrBorder(g, x, y, x + w, y + h, 6, 0xFF6D4FC2, 0xF0191722);
-        g.drawText(mc.textRenderer, "KEYBINDS", x + 10, y + 11, 0xFFFFFFFF, true);
-        int ry = y + 26;
+        w = 170;
+        h = list.isEmpty() ? 28 : 30 + list.size() * rowH + 2;
+        g.getMatrices().push();
+        g.getMatrices().translate(x, y, 0);
+        g.getMatrices().scale(scale, scale, 1f);
+        Ui.glow(g, 0, 0, w, h, 6, 0xA855F7);
+        Ui.rrBorder(g, 0, 0, w, h, 6, 0xFF6D4FC2, 0xF0191722);
+        g.drawText(mc.textRenderer, "KEYBINDS", 10, 11, 0xFFFFFFFF, true);
+        int ry = 26;
         for (Module m : list) {
-            Ui.rr(g, x + 6, ry, x + w - 6, ry + rowH - 3, 4, 0xFF2A2833);
-            Ui.item(g, Ui.iconFor(m.name), x + 11, ry + 4, 0.8f);
-            g.drawText(mc.textRenderer, m.name, x + 28, ry + 6, m.enabled ? 0xFFFFFFFF : 0xFF8F88A0, false);
-            String k = keyName(m.key);
-            int kw = Math.max(18, mc.textRenderer.getWidth(k) + 10);
-            Ui.rrBorder(g, x + w - 10 - kw, ry + 2, x + w - 10, ry + rowH - 5, 3, 0xFF8B6BE0, 0xFF1D1B28);
-            g.drawText(mc.textRenderer, k, x + w - 10 - kw + (kw - mc.textRenderer.getWidth(k)) / 2, ry + 6, 0xFFFFFFFF, false);
+            Ui.rr(g, 6, ry, w - 6, ry + rowH - 3, 4, 0xFF2A2833);
+            Ui.item(g, Ui.iconFor(m.name), 11, ry + 4, 0.8f);
+            g.drawText(mc.textRenderer, m.name, 28, ry + 6, 0xFFFFFFFF, false);
+            int right = w - 10;
+            if (m.key >= 0) {
+                String k = keyName(m.key);
+                int kw = Math.max(18, mc.textRenderer.getWidth(k) + 10);
+                Ui.rrBorder(g, right - kw, ry + 2, right, ry + rowH - 5, 3, 0xFF8B6BE0, 0xFF1D1B28);
+                g.drawText(mc.textRenderer, k, right - kw + (kw - mc.textRenderer.getWidth(k)) / 2, ry + 6, 0xFFFFFFFF, false);
+                right -= kw + 6;
+            }
+            String st = m.enabled ? "ON" : "OFF";
+            g.drawText(mc.textRenderer, st, right - mc.textRenderer.getWidth(st), ry + 6, m.enabled ? 0xFF5BE35B : 0xFFFF6B6B, false);
             ry += rowH;
         }
+        g.getMatrices().pop();
     }
 }

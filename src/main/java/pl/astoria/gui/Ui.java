@@ -49,7 +49,18 @@ public class Ui {
             case "AutoDomek" -> Items.BRICKS;
             case "X-Ray" -> Items.DIAMOND_ORE;
             case "NameTags" -> Items.NAME_TAG;
+            case "AutoDrip" -> Items.POINTED_DRIPSTONE;
             default -> Items.PAPER;
         };
+    }
+
+    public static boolean over(int mx, int my, int x, int y, int w, int h) {
+        return mx >= x && mx < x + w && my >= y && my < y + h;
+    }
+
+    public static void btn(DrawContext g, net.minecraft.client.font.TextRenderer tr, int x, int y, int w, int h, String t, int mx, int my) {
+        boolean o = over(mx, my, x, y, w, h);
+        rrBorder(g, x, y, x + w, y + h, 4, o ? 0xFFA855F7 : 0xFF6D4FC2, o ? 0xFF2B2640 : 0xFF1D1B28);
+        g.drawText(tr, t, x + (w - tr.getWidth(t)) / 2, y + (h - 8) / 2, 0xFFFFFFFF, false);
     }
 }

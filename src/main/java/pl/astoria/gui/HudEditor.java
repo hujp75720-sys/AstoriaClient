@@ -15,15 +15,15 @@ public class HudEditor extends Screen {
     @Override
     public void render(DrawContext g, int mx, int my, float d) {
         g.fill(0, 0, width, height, 0x66000000);
-        Hud.x = Math.max(0, Math.min(width - Hud.w, Hud.x));
-        Hud.y = Math.max(0, Math.min(height - Hud.h, Hud.y));
+        Hud.x = Math.max(0, Math.min(width - Hud.sw(), Hud.x));
+        Hud.y = Math.max(0, Math.min(height - Hud.sh(), Hud.y));
         Hud.render(g, true);
-        g.drawCenteredTextWithShadow(textRenderer, "Przeciagnij panel Keybinds. ESC = zapisz i wyjdz", width / 2, height - 24, 0xFFC4B5FD);
+        g.drawCenteredTextWithShadow(textRenderer, "Przeciagnij panel myszka, kolko = rozmiar, ESC = zapisz", width / 2, height - 24, 0xFFC4B5FD);
     }
 
     @Override
     public boolean mouseClicked(double mx, double my, int b) {
-        if (mx >= Hud.x && mx <= Hud.x + Hud.w && my >= Hud.y && my <= Hud.y + Hud.h) {
+        if (mx >= Hud.x && mx <= Hud.x + Hud.sw() && my >= Hud.y && my <= Hud.y + Hud.sh()) {
             drag = true; ox = (int) mx - Hud.x; oy = (int) my - Hud.y; return true;
         }
         return false;
@@ -36,6 +36,12 @@ public class HudEditor extends Screen {
     }
 
     @Override public boolean mouseReleased(double mx, double my, int b) { drag = false; return true; }
+
+    @Override
+    public boolean mouseScrolled(double mx, double my, double amount) {
+        Hud.scale = Math.max(0.5f, Math.min(2.0f, Math.round((Hud.scale + (float) amount * 0.1f) * 10f) / 10f));
+        return true;
+    }
 
     @Override public void removed() { ConfigManager.save("default"); }
     @Override public boolean shouldPause() { return false; }

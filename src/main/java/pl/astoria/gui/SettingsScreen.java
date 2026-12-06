@@ -2,7 +2,6 @@ package pl.astoria.gui;
 
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.registry.Registries;
 import net.minecraft.text.Text;
@@ -12,71 +11,117 @@ import pl.astoria.module.XRay;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
-/** Ustawienia modulu: suwaki liczbowe (+/-) oraz wybor blokow (wpisz nazwe, np. birch_planks). */
 public class SettingsScreen extends Screen {
+    private static final Set<String> BOOL = Set.of("Tylko gracze", "Pokaz dystans");
     private final Screen parent;
     private final Module m;
     private TextFieldWidget field;
     private String status = "";
+    private int px, py, pw = 300, ph;
 
     public SettingsScreen(Screen parent, Module m) { super(Text.literal(m.name)); this.parent = parent; this.m = m; }
 
+    private List<String> keys() { return new ArrayList<>(m.nums.keySet()); }
+    private int rowsEnd() { return py + 40 + keys().size() * 26; }
+
     @Override
     protected void init() {
-        int cx = width / 2, y = 50;
-        for (String k : new ArrayList<>(m.nums.keySet())) {
-            final String key = k;
-            double step = m.num(k) >= 10 ? 8 : 0.1;
-            addDrawableChild(ButtonWidget.builder(Text.literal("-"), b -> adjust(key, -step)).dimensions(cx + 40, y, 20, 20).build());
-            addDrawableChild(ButtonWidget.builder(Text.literal("+"), b -> adjust(key, step)).dimensions(cx + 64, y, 20, 20).build());
-            y += 26;
-        }
+        ph = 40 + keys().size() * 26 + 40 + (m.usesBlocks ? 36 + 8 * 13 + 8 : 0);
+        px = (width - pw) / 2; py = (height - ph) / 2;
         if (m.usesBlocks) {
-            field = new TextFieldWidget(textRenderer, cx - 120, y + 20, 160, 20, Text.literal("blok"));
+            field = new TextFieldWidget(textRenderer, px + 14, rowsEnd() + 4, pw - 28 - 64, 18, Text.literal("blok"));
             field.setMaxLength(64);
             field.setPlaceholder(Text.literal("np. white_wool"));
             addDrawableChild(field);
-            addDrawableChild(ButtonWidget.builder(Text.literal("Dodaj"), b -> addBlock()).dimensions(cx + 44, y + 20, 40, 20).build());
-            addDrawableChild(ButtonWidget.builder(Text.literal("Wyczysc"), b -> { m.blocks.clear(); if (m instanceof XRay) XRay.reload(); }).dimensions(cx + 88, y + 20, 50, 20).build());
         }
-        addDrawableChild(ButtonWidget.builder(Text.literal("Wroc"), b -> client.setScreen(parent)).dimensions(cx - 40, height - 30, 80, 20).build());
+    }
+
+    private double step(String k) {
+        if (k.equals("Bloki na tick")) return 1;
+        return m.num(k) >= 50 ? 16 : 0.1;
     }
 
     private void adjust(String k, double d) {
-        double v = Math.max(0, Math.round((m.num(k) + d) * 100) / 100.0);
-        m.nums.put(k, v);
+        m.nums.put(k, Math.max(0, Math.round((m.num(k) + d) * 100) / 100.0));
         if (m instanceof XRay) XRay.reload();
     }
 
     private void addBlock() {
         String s = field.getText().trim().toLowerCase();
+        if (s.isEmpty()) return;
         if (!s.contains(":")) s = "minecraft:" + s;
-        Identifier id = new Identifier(s);
-        if (!Registries.ITEM.containsId(id)) { status = "Nie ma takiego bloku: " + s; return; }
+        if (!Registries.ITEM.containsId(new Identifier(s))) { status = "Nie ma takiego bloku"; return; }
         if (!m.blocks.contains(s)) m.blocks.add(s);
         field.setText("");
-        status = "Dodano: " + s;
+        status = "";
         if (m instanceof XRay) XRay.reload();
     }
 
     @Override
     public void render(DrawContext g, int mx, int my, float d) {
         renderBackground(g);
-        int cx = width / 2, y = 50;
-        g.drawCenteredTextWithShadow(textRenderer, m.name, cx, 25, 0xFFA855F7);
-        for (String k : m.nums.keySet()) {
-            g.drawText(textRenderer, k + ": " + m.num(k), cx - 120, y + 6, 0xFFFFFFFF, false);
+        Ui.glow(g, px, py, px + pw, py + ph, 8, 0xA855F7);
+        Ui.rrBorder(g, px, py, px + pw, py + ph, 8, 0xFF8B6BE0, 0xFF181820);
+        Ui.item(g, Ui.iconFor(m.name), px + 14, py + 12, 0.9f);
+        g.drawText(textRenderer, m.name, px + 34, py + 15, 0xFFFFFFFF, true);
+        int y = py + 40;
+        for (String k : keys()) {
+            g.drawText(textRenderer, k, px + 16, y + 6, 0xFFB0A9C0, false);
+            if (BOOL.contains(k)) {
+                Ui.btn(g, textRenderer, px + pw - 70, y, 56, 20, m.num(k) > 0 ? "ON" : "OFF", mx, my);
+            } else {
+                Ui.btn(g, textRenderer, px + pw - 110, y, 20, 20, "-", mx, my);
+                String v = String.valueOf(m.num(k));
+                if (v.endsWith(".0")) v = v.substring(0, v.length() - 2);
+                g.drawText(textRenderer, v, px + pw - 80 + (30 - textRenderer.getWidth(v)) / 2, y + 6, 0xFFFFFFFF, false);
+                Ui.btn(g, textRenderer, px + pw - 34, y, 20, 20, "+", mx, my);
+            }
             y += 26;
         }
         if (m.usesBlocks) {
-            g.drawText(textRenderer, "Bloki (" + m.blocks.size() + "):", cx - 120, y + 5, 0xFFFFFFFF, false);
-            List<String> shown = m.blocks.subList(0, Math.min(m.blocks.size(), 8));
-            int by = y + 48;
-            for (String b : shown) { g.drawText(textRenderer, "- " + b.replace("minecraft:", ""), cx - 120, by, 0xFFC4B5FD, false); by += 11; }
-            if (m.blocks.size() > 8) g.drawText(textRenderer, "... +" + (m.blocks.size() - 8), cx - 120, by, 0xFF8F88A0, false);
-            g.drawText(textRenderer, status, cx - 120, height - 50, 0xFFFFD166, false);
+            Ui.btn(g, textRenderer, px + pw - 14 - 56, rowsEnd() + 3, 56, 20, "Dodaj", mx, my);
+            g.drawText(textRenderer, status.isEmpty() ? "Bloki (kliknij, aby usunac):" : status, px + 16, rowsEnd() + 30, 0xFF8F88A0, false);
+            int by = rowsEnd() + 44;
+            for (int i = 0; i < Math.min(8, m.blocks.size()); i++) {
+                g.drawText(textRenderer, m.blocks.get(i).replace("minecraft:", ""), px + 20, by, 0xFFC4B5FD, false);
+                by += 13;
+            }
+            if (m.blocks.size() > 8) g.drawText(textRenderer, "... +" + (m.blocks.size() - 8), px + 20, by, 0xFF8F88A0, false);
         }
+        Ui.btn(g, textRenderer, px + pw / 2 - 35, py + ph - 28, 70, 20, "Wroc", mx, my);
         super.render(g, mx, my, d);
     }
+
+    @Override
+    public boolean mouseClicked(double dx, double dy, int b) {
+        int mx = (int) dx, my = (int) dy;
+        int y = py + 40;
+        for (String k : keys()) {
+            if (BOOL.contains(k)) {
+                if (Ui.over(mx, my, px + pw - 70, y, 56, 20)) { m.nums.put(k, m.num(k) > 0 ? 0.0 : 1.0); return true; }
+            } else {
+                if (Ui.over(mx, my, px + pw - 110, y, 20, 20)) { adjust(k, -step(k)); return true; }
+                if (Ui.over(mx, my, px + pw - 34, y, 20, 20)) { adjust(k, step(k)); return true; }
+            }
+            y += 26;
+        }
+        if (m.usesBlocks) {
+            if (Ui.over(mx, my, px + pw - 14 - 56, rowsEnd() + 3, 56, 20)) { addBlock(); return true; }
+            int by = rowsEnd() + 44;
+            for (int i = 0; i < Math.min(8, m.blocks.size()); i++) {
+                if (Ui.over(mx, my, px + 16, by - 2, pw - 32, 13)) {
+                    m.blocks.remove(i);
+                    if (m instanceof XRay) XRay.reload();
+                    return true;
+                }
+                by += 13;
+            }
+        }
+        if (Ui.over(mx, my, px + pw / 2 - 35, py + ph - 28, 70, 20)) { close(); return true; }
+        return super.mouseClicked(dx, dy, b);
+    }
+
+    @Override public void close() { client.setScreen(parent); }
 }

@@ -103,7 +103,7 @@ public class ClickGui extends Screen {
                 String k = Hud.keyName(m.key);
                 int kw = Math.max(26, textRenderer.getWidth(k) + 12);
                 int kx = x + pw - 14 - 8 - kw;
-                if (mx >= kx && mx <= kx + kw) listening = m;
+                if (mx >= kx && mx <= kx + kw) { if (btn == 1) m.key = -1; else listening = m; }
                 else if (btn == 0) m.toggle();
                 else if (btn == 1) client.setScreen(new SettingsScreen(this, m));
                 return true;
