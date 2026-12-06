@@ -53,6 +53,7 @@ public class Ui {
             case "Znajomi" -> Items.PLAYER_HEAD;
             case "Freecam" -> Items.ELYTRA;
             case "FOV" -> Items.COMPASS;
+            case "ElytraTarget" -> Items.FIREWORK_ROCKET;
             default -> Items.PAPER;
         };
     }

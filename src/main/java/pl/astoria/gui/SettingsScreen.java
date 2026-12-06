@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.Set;
 
 public class SettingsScreen extends Screen {
-    private static final Set<String> BOOL = Set.of("Tylko gracze", "Pokaz dystans", "Od dolu", "Tylko widoczni");
+    private static final Set<String> BOOL = Set.of("Gracze", "Moby", "Pokaz dystans", "Od dolu", "Tylko widoczni", "Fajerwerki");
     private final Screen parent;
     private final Module m;
     private TextFieldWidget field;

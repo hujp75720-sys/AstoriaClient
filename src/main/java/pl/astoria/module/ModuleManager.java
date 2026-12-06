@@ -10,6 +10,7 @@ public class ModuleManager {
     public final AutoHouse autoHouse = add(new AutoHouse());
     public final AutoDrip autoDrip = add(new AutoDrip());
     public final Freecam freecam = add(new Freecam());
+    public final ElytraTarget elytraTarget = add(new ElytraTarget());
     public final Fov fov = add(new Fov());
     public final XRay xray = add(new XRay());
     public final NameTags nameTags = add(new NameTags());

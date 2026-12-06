@@ -50,7 +50,7 @@ public class AutoDrip extends Module {
                 if (held != Items.POINTED_DRIPSTONE && held != Items.DRIPSTONE_BLOCK) return;
                 if (!(mc.crosshairTarget instanceof BlockHitResult h) || h.getType() != HitResult.Type.BLOCK) return;
                 if (!(mc.world.getBlockState(h.getBlockPos()).getBlock() instanceof TrapdoorBlock)) return;
-                if (slot(mc, Items.DRIPSTONE_BLOCK) < 0 || slot(mc, Items.POINTED_DRIPSTONE) < 0) return;
+                if (slot(mc, Items.POINTED_DRIPSTONE) < 0) return;
                 trapHit = h;
                 trap = h.getBlockPos();
                 prevSlot = mc.player.getInventory().selectedSlot;
@@ -58,16 +58,19 @@ public class AutoDrip extends Module {
                 phase = 1; timer = 1;
             }
             case 1 -> {
-                mc.player.getInventory().selectedSlot = slot(mc, Items.DRIPSTONE_BLOCK);
-                place(mc, trap);
+                int bs = slot(mc, Items.DRIPSTONE_BLOCK);
+                if (bs >= 0 && mc.world.getBlockState(trap.down()).isReplaceable()) {
+                    mc.player.getInventory().selectedSlot = bs;
+                    place(mc, trap);
+                }
                 phase = 2; timer = 1;
             }
             case 2 -> {
                 BlockPos below = trap.down();
-                if (!mc.world.getBlockState(below).isReplaceable()) {
-                    mc.player.getInventory().selectedSlot = slot(mc, Items.POINTED_DRIPSTONE);
-                    place(mc, below);
-                }
+                // jest blok pod klapa -> dripstone pod nim, w przeciwnym razie bezposrednio pod klapa
+                BlockPos against = mc.world.getBlockState(below).isReplaceable() ? trap : below;
+                mc.player.getInventory().selectedSlot = slot(mc, Items.POINTED_DRIPSTONE);
+                place(mc, against);
                 phase = 3; timer = 1;
             }
             case 3 -> {
