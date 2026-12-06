@@ -41,7 +41,7 @@ public class KillAura extends Module {
         double jitterZ = ThreadLocalRandom.current().nextDouble(-0.08, 0.08);
 
         double tx = MathHelper.clamp(eye.x, box.minX + 0.05, box.maxX - 0.05) + jitterX;
-        double ty = box.minY + box.getLengthY() * 0.65 + jitterY;
+        double ty = box.minY + (box.maxY - box.minY) * 0.65 + jitterY;
         double tz = MathHelper.clamp(eye.z, box.minZ + 0.05, box.maxZ - 0.05) + jitterZ;
 
         double dx = tx - eye.x;
