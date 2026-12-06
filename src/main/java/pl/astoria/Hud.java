@@ -3,6 +3,7 @@ package pl.astoria;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.util.InputUtil;
+import pl.astoria.gui.Icons;
 import pl.astoria.gui.Ui;
 import pl.astoria.module.Module;
 
@@ -37,7 +38,7 @@ public class Hud {
         int ry = 26;
         for (Module m : list) {
             Ui.rr(g, 6, ry, w - 6, ry + rowH - 3, 4, 0xFF2A2833);
-            Ui.item(g, Ui.iconFor(m.name), 11, ry + 4, 0.8f);
+            Icons.draw(g, m.name, 11, ry + 4, 0xFFC4B5FD);
             g.drawText(mc.textRenderer, m.name, 28, ry + 6, 0xFFFFFFFF, false);
             int right = w - 10;
             if (m.key >= 0) {

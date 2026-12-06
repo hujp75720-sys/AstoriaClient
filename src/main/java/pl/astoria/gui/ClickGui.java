@@ -35,7 +35,7 @@ public class ClickGui extends Screen {
             Ui.glow(g, x + 8, ry, x + sw - 8, ry + 24, 5, 0xA855F7);
             Ui.rrBorder(g, x + 8, ry, x + sw - 8, ry + 24, 5, EDGE, SEL);
         }
-        Ui.item(g, Ui.iconFor(name), x + 14, ry + 6, 0.7f);
+        Icons.draw(g, name, x + 14, ry + 6, 0xFFC4B5FD);
         g.drawText(textRenderer, name, x + 32, ry + 8, sel ? 0xFFFFFFFF : 0xFFB0A9C0, false);
     }
 
@@ -72,7 +72,7 @@ public class ClickGui extends Screen {
         for (Module m : list()) {
             if (m.enabled) Ui.rrBorder(g, cx, ry, x + pw - 14, ry + 28, 5, 0xFF6D4FC2, CARD);
             else Ui.rr(g, cx, ry, x + pw - 14, ry + 28, 5, CARD);
-            Ui.item(g, Ui.iconFor(m.name), cx + 10, ry + 8, 0.8f);
+            Icons.draw(g, m.name, cx + 10, ry + 8, 0xFFC4B5FD);
             g.drawText(textRenderer, m.name, cx + 30, ry + 10, m.enabled ? 0xFFFFFFFF : 0xFFB0A9C0, false);
             String k = listening == m ? "..." : Hud.keyName(m.key);
             int kw = Math.max(26, textRenderer.getWidth(k) + 12);

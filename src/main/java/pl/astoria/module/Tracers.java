@@ -1,52 +1,56 @@
 package pl.astoria.module;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.render.Camera;
-import net.minecraft.entity.Entity;
+import net.minecraft.client.render.*;
 import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.util.math.Vec3d;
+import org.joml.Matrix4f;
+import pl.astoria.Proj;
 
 public class Tracers extends Module {
     public Tracers() {
         super("Tracers", "Linie do graczy", "Render");
-        nums.put("Zasieg", 256.0);
+        nums.put("Zasieg", 512.0);
+    }
+
+    private static void quad(BufferBuilder b, Matrix4f m, float x1, float y1, float x2, float y2, float x3, float y3, float x4, float y4, float r, float g, float bl) {
+        b.vertex(m, x1, y1, 0).color(r, g, bl, 1f).next();
+        b.vertex(m, x2, y2, 0).color(r, g, bl, 1f).next();
+        b.vertex(m, x3, y3, 0).color(r, g, bl, 1f).next();
+        b.vertex(m, x4, y4, 0).color(r, g, bl, 1f).next();
     }
 
     @Override
     public void onHud(DrawContext g, float td) {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.world == null || mc.player == null) return;
-        Camera cam = mc.gameRenderer.getCamera();
         int w = mc.getWindow().getScaledWidth(), h = mc.getWindow().getScaledHeight();
-        double yaw = Math.toRadians(cam.getYaw()), pitch = Math.toRadians(cam.getPitch());
-        Vec3d fwd = new Vec3d(-Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
-        Vec3d right = new Vec3d(-Math.cos(yaw), 0, -Math.sin(yaw));
-        Vec3d up = right.crossProduct(fwd);
-        double scale = (h / 2.0) / Math.tan(Math.toRadians(mc.options.getFov().getValue()) / 2.0);
         double cx = w / 2.0, cy = h / 2.0;
-
-        for (Entity e : mc.world.getEntities()) {
-            if (!(e instanceof PlayerEntity) || e == mc.player) continue;
-            double dist = e.distanceTo(mc.player);
+        Matrix4f mat = g.getMatrices().peek().getPositionMatrix();
+        RenderSystem.setShader(GameRenderer::getPositionColorProgram);
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        BufferBuilder b = Tessellator.getInstance().getBuffer();
+        b.begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
+        boolean any = false;
+        for (PlayerEntity p : mc.world.getPlayers()) {
+            if (p == mc.player) continue;
+            double dist = p.distanceTo(mc.player);
             if (dist > num("Zasieg")) continue;
-            Vec3d v = e.getLerpedPos(td).add(0, e.getHeight() / 2, 0).subtract(cam.getPos());
-            double x = v.dotProduct(right), y = v.dotProduct(up), z = v.dotProduct(fwd);
-            double dx, dy;
-            if (z > 0.05) { dx = x / z * scale; dy = -y / z * scale; }
-            else { double l = Math.max(1e-6, Math.hypot(x, y)); dx = x / l * 100000; dy = -y / l * 100000; }
+            double[] pr = Proj.project(p.getLerpedPos(td).add(0, p.getHeight() / 2, 0));
+            double dx = pr[3], dy = pr[4];
             double t = Math.min(1.0, Math.min((cx - 4) / Math.max(1e-6, Math.abs(dx)), (cy - 4) / Math.max(1e-6, Math.abs(dy))));
-            double ex = cx + dx * t, ey = cy + dy * t;
-            int steps = (int) Math.min(1500, Math.max(Math.abs(ex - cx), Math.abs(ey - cy)));
+            float ex = (float) (cx + dx * t), ey = (float) (cy + dy * t);
+            float len = (float) Math.max(1e-3, Math.hypot(ex - cx, ey - cy));
+            float nx = (float) (-(ey - cy) / len), ny = (float) ((ex - cx) / len);
             float far = (float) Math.min(1.0, dist / 80.0);
-            int r = 255, gr = (int) (60 + 100 * far), b = (int) (80 + 175 * far);
-            int color = 0xFF000000 | (r << 16) | (gr << 8) | b;
-            for (int i = 0; i <= steps; i++) {
-                double f = steps == 0 ? 0 : (double) i / steps;
-                int px = (int) (cx + (ex - cx) * f), py = (int) (cy + (ey - cy) * f);
-                g.fill(px, py, px + 2, py + 2, color);
-            }
-            g.fill((int) ex - 2, (int) ey - 2, (int) ex + 3, (int) ey + 3, color);
+            float r = 1f, gr = 0.25f + 0.4f * far, bl = 0.35f + 0.65f * far;
+            quad(b, mat, (float) cx + nx, (float) cy + ny, (float) cx - nx, (float) cy - ny, ex - nx, ey - ny, ex + nx, ey + ny, r, gr, bl);
+            quad(b, mat, ex - 3, ey - 3, ex - 3, ey + 3, ex + 3, ey + 3, ex + 3, ey - 3, r, gr, bl);
+            any = true;
         }
+        if (any) Tessellator.getInstance().draw(); else b.end();
+        RenderSystem.disableBlend();
     }
 }

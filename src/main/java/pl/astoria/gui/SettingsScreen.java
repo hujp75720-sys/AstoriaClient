@@ -39,8 +39,9 @@ public class SettingsScreen extends Screen {
     }
 
     private double step(String k) {
-        if (k.equals("Bloki na tick")) return 1;
-        return m.num(k) >= 50 ? 16 : 0.1;
+        if (m.num(k) >= 50) return 16;
+        if (k.equals("Bloki na tick") || k.equals("Opoznienie") || m.name.equals("AutoDomek") || m.name.equals("X-Ray")) return 1;
+        return 0.1;
     }
 
     private void adjust(String k, double d) {
@@ -64,7 +65,7 @@ public class SettingsScreen extends Screen {
         renderBackground(g);
         Ui.glow(g, px, py, px + pw, py + ph, 8, 0xA855F7);
         Ui.rrBorder(g, px, py, px + pw, py + ph, 8, 0xFF8B6BE0, 0xFF181820);
-        Ui.item(g, Ui.iconFor(m.name), px + 14, py + 12, 0.9f);
+        Icons.draw(g, m.name, px + 14, py + 12, 0xFFC4B5FD);
         g.drawText(textRenderer, m.name, px + 34, py + 15, 0xFFFFFFFF, true);
         int y = py + 40;
         for (String k : keys()) {
