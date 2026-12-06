@@ -1,0 +1,15 @@
+package pl.astoria.module;
+
+import java.util.*;
+
+public class ModuleManager {
+    public final List<Module> all = new ArrayList<>();
+    public final Tracers tracers = add(new Tracers());
+    public final Hitboxes hitboxes = add(new Hitboxes());
+    public final KillAura aura = add(new KillAura());
+    public final AutoHouse autoHouse = add(new AutoHouse());
+    public final XRay xray = add(new XRay());
+    public final NameTags nameTags = add(new NameTags());
+
+    private <T extends Module> T add(T m) { all.add(m); return m; }
+}

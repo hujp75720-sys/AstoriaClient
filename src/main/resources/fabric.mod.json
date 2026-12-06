@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "astoria",
+  "version": "${version}",
+  "name": "AstoriaClient",
+  "description": "AstoriaClient 1.20.1",
+  "environment": "client",
+  "entrypoints": { "client": ["pl.astoria.AstoriaClient"] },
+  "mixins": ["astoria.mixins.json"],
+  "depends": { "fabricloader": ">=0.15.0", "minecraft": "~1.20.1", "fabric-api": "*" }
+}
