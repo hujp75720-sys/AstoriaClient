@@ -2,18 +2,29 @@ package pl.astoria.module;
 
 import net.minecraft.block.TrapdoorBlock;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.item.Item;
 import net.minecraft.item.Items;
 import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.HitResult;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
+import net.minecraft.util.math.Vec3d;
 
 public class AutoDrip extends Module {
-    private int phase = 0, timer = 0;
-    private BlockHitResult hit;
+    private int phase = 0, timer = 0, prevSlot = 0;
+    private BlockHitResult trapHit;
+    private BlockPos trap;
 
     public AutoDrip() {
-        super("AutoDrip", "Dripstone na klapie przed Toba", "Utility");
+        super("AutoDrip", "Dripstone pod klapa przed Toba", "Utility");
         nums.put("Opoznienie", 2.0);
+    }
+
+    private int slot(MinecraftClient mc, Item item) {
+        var inv = mc.player.getInventory();
+        for (int i = 0; i < 9; i++) if (inv.getStack(i).getItem() == item) return i;
+        return -1;
     }
 
     @Override
@@ -23,30 +34,49 @@ public class AutoDrip extends Module {
         phase = 0; timer = 0;
     }
 
+    private void place(MinecraftClient mc, BlockPos against) {
+        Vec3d hit = Vec3d.ofCenter(against).add(0, -0.5, 0);
+        mc.interactionManager.interactBlock(mc.player, Hand.MAIN_HAND, new BlockHitResult(hit, Direction.DOWN, against, false));
+        mc.player.swingHand(Hand.MAIN_HAND);
+    }
+
     @Override
     public void onTick(MinecraftClient mc) {
         if (mc.currentScreen != null) return;
         if (timer > 0) { timer--; return; }
         switch (phase) {
             case 0 -> {
-                if (mc.player.getMainHandStack().getItem() != Items.POINTED_DRIPSTONE) return;
+                Item held = mc.player.getMainHandStack().getItem();
+                if (held != Items.POINTED_DRIPSTONE && held != Items.DRIPSTONE_BLOCK) return;
                 if (!(mc.crosshairTarget instanceof BlockHitResult h) || h.getType() != HitResult.Type.BLOCK) return;
                 if (!(mc.world.getBlockState(h.getBlockPos()).getBlock() instanceof TrapdoorBlock)) return;
-                hit = h;
+                if (slot(mc, Items.DRIPSTONE_BLOCK) < 0 || slot(mc, Items.POINTED_DRIPSTONE) < 0) return;
+                trapHit = h;
+                trap = h.getBlockPos();
+                prevSlot = mc.player.getInventory().selectedSlot;
                 mc.options.sneakKey.setPressed(true);
                 phase = 1; timer = 1;
             }
             case 1 -> {
-                mc.interactionManager.interactBlock(mc.player, Hand.MAIN_HAND, hit);
-                mc.player.swingHand(Hand.MAIN_HAND);
+                mc.player.getInventory().selectedSlot = slot(mc, Items.DRIPSTONE_BLOCK);
+                place(mc, trap);
                 phase = 2; timer = 1;
             }
             case 2 -> {
-                mc.options.sneakKey.setPressed(false);
+                BlockPos below = trap.down();
+                if (!mc.world.getBlockState(below).isReplaceable()) {
+                    mc.player.getInventory().selectedSlot = slot(mc, Items.POINTED_DRIPSTONE);
+                    place(mc, below);
+                }
                 phase = 3; timer = 1;
             }
             case 3 -> {
-                mc.interactionManager.interactBlock(mc.player, Hand.MAIN_HAND, hit);
+                mc.options.sneakKey.setPressed(false);
+                mc.player.getInventory().selectedSlot = prevSlot;
+                phase = 4; timer = 1;
+            }
+            case 4 -> {
+                mc.interactionManager.interactBlock(mc.player, Hand.MAIN_HAND, trapHit);
                 mc.player.swingHand(Hand.MAIN_HAND);
                 phase = 0; timer = (int) Math.max(1, num("Opoznienie"));
             }

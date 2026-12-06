@@ -14,11 +14,12 @@ import java.util.List;
 import java.util.Set;
 
 public class SettingsScreen extends Screen {
-    private static final Set<String> BOOL = Set.of("Tylko gracze", "Pokaz dystans", "Od dolu");
+    private static final Set<String> BOOL = Set.of("Tylko gracze", "Pokaz dystans", "Od dolu", "Tylko widoczni");
     private final Screen parent;
     private final Module m;
     private TextFieldWidget field;
     private String status = "";
+    private String dragKey = null;
     private int px, py, pw = 300, ph;
 
     public SettingsScreen(Screen parent, Module m) { super(Text.literal(m.name)); this.parent = parent; this.m = m; }
@@ -84,6 +85,26 @@ public class SettingsScreen extends Screen {
         return super.keyPressed(key, scan, mods);
     }
 
+
+    private void setSlider(String k, double mx) {
+        double[] rg = m.ranges.get(k);
+        int tx1 = px + pw - 190, tx2 = px + pw - 60;
+        double t = Math.max(0, Math.min(1, (mx - tx1) / (tx2 - tx1)));
+        m.nums.put(k, (double) Math.round(rg[0] + t * (rg[1] - rg[0])));
+    }
+
+    @Override
+    public boolean mouseDragged(double mx, double my, int b, double dx, double dy) {
+        if (dragKey != null) { setSlider(dragKey, mx); return true; }
+        return super.mouseDragged(mx, my, b, dx, dy);
+    }
+
+    @Override
+    public boolean mouseReleased(double mx, double my, int b) {
+        dragKey = null;
+        return super.mouseReleased(mx, my, b);
+    }
+
     private void addBlock() {
         String s = field.getText().trim().toLowerCase();
         if (s.isEmpty()) return;
@@ -105,7 +126,16 @@ public class SettingsScreen extends Screen {
         int y = py + 40;
         for (String k : keys()) {
             g.drawText(textRenderer, k, px + 16, y + 6, 0xFFB0A9C0, false);
-            if (BOOL.contains(k)) {
+            if (m.ranges.containsKey(k)) {
+                double[] rg = m.ranges.get(k);
+                int tx1 = px + pw - 190, tx2 = px + pw - 60;
+                double t = (m.num(k) - rg[0]) / (rg[1] - rg[0]);
+                int fx = (int) (tx1 + (tx2 - tx1) * Math.max(0, Math.min(1, t)));
+                Ui.rr(g, tx1, y + 8, tx2, y + 12, 2, 0xFF2A2636);
+                Ui.rr(g, tx1, y + 8, Math.max(tx1 + 2, fx), y + 12, 2, 0xFFA855F7);
+                Ui.rrBorder(g, fx - 4, y + 4, fx + 4, y + 16, 3, 0xFFC4B5FD, 0xFF1D1B28);
+                g.drawText(textRenderer, String.valueOf((int) m.num(k)), px + pw - 50, y + 6, 0xFFFFFFFF, false);
+            } else if (BOOL.contains(k)) {
                 Ui.btn(g, textRenderer, px + pw - 70, y, 56, 20, m.num(k) > 0 ? "ON" : "OFF", mx, my);
             } else {
                 Ui.btn(g, textRenderer, px + pw - 110, y, 20, 20, "-", mx, my);
@@ -139,7 +169,9 @@ public class SettingsScreen extends Screen {
         int mx = (int) dx, my = (int) dy;
         int y = py + 40;
         for (String k : keys()) {
-            if (BOOL.contains(k)) {
+            if (m.ranges.containsKey(k)) {
+                if (Ui.over(mx, my, px + pw - 194, y, 138, 20)) { dragKey = k; setSlider(k, mx); return true; }
+            } else if (BOOL.contains(k)) {
                 if (Ui.over(mx, my, px + pw - 70, y, 56, 20)) { m.nums.put(k, m.num(k) > 0 ? 0.0 : 1.0); return true; }
             } else {
                 if (Ui.over(mx, my, px + pw - 110, y, 20, 20)) { adjust(k, -step(k)); return true; }

@@ -52,6 +52,7 @@ public class Ui {
             case "AutoDrip" -> Items.POINTED_DRIPSTONE;
             case "Znajomi" -> Items.PLAYER_HEAD;
             case "Freecam" -> Items.ELYTRA;
+            case "FOV" -> Items.COMPASS;
             default -> Items.PAPER;
         };
     }

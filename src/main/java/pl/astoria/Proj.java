@@ -14,7 +14,7 @@ public class Proj {
         Vec3d fwd = new Vec3d(-Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
         Vec3d right = new Vec3d(-Math.cos(yaw), 0, -Math.sin(yaw));
         Vec3d up = right.crossProduct(fwd);
-        double scale = (h / 2.0) / Math.tan(Math.toRadians(mc.options.getFov().getValue()) / 2.0);
+        double scale = (h / 2.0) / Math.tan(Math.toRadians(AstoriaClient.modules.fov.enabled ? AstoriaClient.modules.fov.num("FOV") : mc.options.getFov().getValue()) / 2.0);
         Vec3d v = pos.subtract(cam.getPos());
         double x = v.dotProduct(right), y = v.dotProduct(up), z = v.dotProduct(fwd);
         double dx, dy;

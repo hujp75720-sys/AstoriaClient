@@ -13,6 +13,7 @@ public abstract class Module {
     public boolean wasDown = false;
     public final Map<String, Double> nums = new LinkedHashMap<>();
     public final List<String> blocks = new ArrayList<>();
+    public final Map<String, double[]> ranges = new HashMap<>();
     public boolean usesBlocks = false;
 
     protected Module(String name, String description, String category) {
