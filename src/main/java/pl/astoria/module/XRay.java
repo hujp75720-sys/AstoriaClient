@@ -26,6 +26,8 @@ public class XRay extends Module {
         super("X-Ray", "Pokazuje tylko wybrane bloki", "Render");
         usesBlocks = true;
         nums.put("Zasieg", 16.0);
+        nums.put("Woda", 1.0);
+        nums.put("Lawa", 1.0);
         for (String s : new String[]{"diamond_ore", "deepslate_diamond_ore", "iron_ore", "gold_ore",
                 "emerald_ore", "ancient_debris", "redstone_ore", "lapis_ore", "coal_ore"})
             blocks.add("minecraft:" + s);

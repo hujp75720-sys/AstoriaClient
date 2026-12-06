@@ -50,7 +50,6 @@ public class Tracers extends Module {
             float r = 1f, gr = 0.25f + 0.4f * far, bl = 0.35f + 0.65f * far;
             if (pl.astoria.Friends.is(p.getName().getString())) { r = 0.3f; gr = 1f; bl = 0.45f; }
             quad(b, mat, (float) cx + nx, (float) sy + ny, (float) cx - nx, (float) sy - ny, ex - nx, ey - ny, ex + nx, ey + ny, r, gr, bl);
-            quad(b, mat, ex - 3, ey - 3, ex - 3, ey + 3, ex + 3, ey + 3, ex + 3, ey - 3, r, gr, bl);
             any = true;
         }
         if (any) Tessellator.getInstance().draw(); else b.end();

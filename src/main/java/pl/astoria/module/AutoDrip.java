@@ -3,6 +3,7 @@ package pl.astoria.module;
 import net.minecraft.block.TrapdoorBlock;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.item.Item;
+import net.minecraft.text.Text;
 import net.minecraft.item.Items;
 import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
@@ -48,8 +49,11 @@ public class AutoDrip extends Module {
             case 0 -> {
                 Item held = mc.player.getMainHandStack().getItem();
                 if (held != Items.POINTED_DRIPSTONE && held != Items.DRIPSTONE_BLOCK) return;
-                if (!(mc.crosshairTarget instanceof BlockHitResult h) || h.getType() != HitResult.Type.BLOCK) return;
-                if (!(mc.world.getBlockState(h.getBlockPos()).getBlock() instanceof TrapdoorBlock)) return;
+                if (!(mc.crosshairTarget instanceof BlockHitResult h) || h.getType() != HitResult.Type.BLOCK
+                        || !(mc.world.getBlockState(h.getBlockPos()).getBlock() instanceof TrapdoorBlock)) {
+                    mc.inGameHud.setOverlayMessage(Text.literal("AutoDrip: celuj w klape"), false);
+                    return;
+                }
                 if (slot(mc, Items.POINTED_DRIPSTONE) < 0) return;
                 trapHit = h;
                 trap = h.getBlockPos();

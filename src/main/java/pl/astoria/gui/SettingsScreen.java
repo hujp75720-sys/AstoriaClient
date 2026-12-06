@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.Set;
 
 public class SettingsScreen extends Screen {
-    private static final Set<String> BOOL = Set.of("Gracze", "Moby", "Pokaz dystans", "Od dolu", "Tylko widoczni", "Fajerwerki");
+    private static final Set<String> BOOL = Set.of("Gracze", "Moby", "Pokaz dystans", "Od dolu", "Tylko widoczni", "Fajerwerki", "Woda", "Lawa");
     private final Screen parent;
     private final Module m;
     private TextFieldWidget field;
@@ -172,7 +172,7 @@ public class SettingsScreen extends Screen {
             if (m.ranges.containsKey(k)) {
                 if (Ui.over(mx, my, px + pw - 194, y, 138, 20)) { dragKey = k; setSlider(k, mx); return true; }
             } else if (BOOL.contains(k)) {
-                if (Ui.over(mx, my, px + pw - 70, y, 56, 20)) { m.nums.put(k, m.num(k) > 0 ? 0.0 : 1.0); return true; }
+                if (Ui.over(mx, my, px + pw - 70, y, 56, 20)) { m.nums.put(k, m.num(k) > 0 ? 0.0 : 1.0); if (m instanceof XRay) XRay.reload(); return true; }
             } else {
                 if (Ui.over(mx, my, px + pw - 110, y, 20, 20)) { adjust(k, -step(k)); return true; }
                 if (Ui.over(mx, my, px + pw - 34, y, 20, 20)) { adjust(k, step(k)); return true; }
