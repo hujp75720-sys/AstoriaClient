@@ -4,19 +4,25 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.Item;
+import net.minecraft.item.Items;
+import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
 import net.minecraft.registry.Registries;
 import net.minecraft.util.Hand;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Direction;
+import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 public class AutoHouse extends Module {
     private int cd = 0;
+
     public AutoHouse() {
         super("AutoDomek", "Zamyka najblizszego gracza w domku", "Utility");
         usesBlocks = true;
@@ -26,65 +32,152 @@ public class AutoHouse extends Module {
         blocks.add("minecraft:obsidian");
     }
 
-    private int slotFor() {
-        var inv = MinecraftClient.getInstance().player.getInventory();
+    private int slotFor(MinecraftClient mc) {
+        if (mc.player == null) return -1;
+        var inv = mc.player.getInventory();
         for (String id : blocks) {
-            Item item = Registries.ITEM.get(new Identifier(id));
-            for (int i = 0; i < 9; i++) if (inv.getStack(i).getItem() == item && !inv.getStack(i).isEmpty()) return i;
+            Identifier parsed = Identifier.tryParse(id);
+            if (parsed == null) continue;
+            Item item = Registries.ITEM.get(parsed);
+            if (item == Items.AIR) continue;
+            for (int i = 0; i < 9; i++) {
+                if (!inv.getStack(i).isEmpty() && inv.getStack(i).getItem() == item) {
+                    return i;
+                }
+            }
         }
         return -1;
     }
 
     private PlayerEntity target(MinecraftClient mc) {
+        if (mc.world == null || mc.player == null) return null;
         PlayerEntity best = null;
         double bd = Double.MAX_VALUE;
+        double maxDist = num("Zasieg") + 2.0;
+
         for (Entity e : mc.world.getEntities()) {
-            if (!(e instanceof PlayerEntity p) || p == mc.player || !p.isAlive()) continue;
+            if (!(e instanceof PlayerEntity p) || p == mc.player || !p.isAlive() || p.isSpectator()) continue;
             if (pl.astoria.Friends.is(p.getName().getString())) continue;
             double d = mc.player.distanceTo(p);
-            if (d <= num("Zasieg") + 2 && d < bd) { bd = d; best = p; }
+            if (d <= maxDist && d < bd) {
+                bd = d;
+                best = p;
+            }
         }
         return best;
     }
 
+    private boolean canPlaceAt(MinecraftClient mc, BlockPos pos) {
+        if (mc.world == null) return false;
+        if (!mc.world.getBlockState(pos).isReplaceable()) return false;
+        if (mc.player.getEyePos().distanceTo(Vec3d.ofCenter(pos)) > num("Zasieg")) return false;
+
+        // Nie stawiaj bloku dokładnie w hitboxie żadnego żywego bytu
+        Box blockBox = new Box(pos);
+        for (Entity e : mc.world.getEntities()) {
+            if (!e.isAlive() || e.isSpectator()) continue;
+            if (e.getBoundingBox().intersects(blockBox)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void faceVec(MinecraftClient mc, Vec3d targetVec) {
+        if (mc.player == null) return;
+        Vec3d eye = mc.player.getEyePos();
+        double dx = targetVec.x - eye.x;
+        double dy = targetVec.y - eye.y;
+        double dz = targetVec.z - eye.z;
+        double horiz = Math.sqrt(dx * dx + dz * dz);
+
+        float yaw = (float) (MathHelper.atan2(dz, dx) * (180.0 / Math.PI)) - 90.0f;
+        float pitch = (float) -(MathHelper.atan2(dy, horiz) * (180.0 / Math.PI));
+
+        mc.player.setYaw(MathHelper.wrapDegrees(yaw));
+        mc.player.setPitch(MathHelper.clamp(pitch, -90.0f, 90.0f));
+    }
+
     @Override
     public void onTick(MinecraftClient mc) {
+        if (mc.player == null || mc.world == null || mc.interactionManager == null) return;
         if (mc.currentScreen != null) return;
-        if (cd > 0) { cd--; return; }
+        if (cd > 0) {
+            cd--;
+            return;
+        }
+
         PlayerEntity t = target(mc);
         if (t == null) return;
+
         BlockPos base = t.getBlockPos();
         List<BlockPos> todo = new ArrayList<>();
-        for (int dy = 0; dy <= 2; dy++)
-            for (int dx = -1; dx <= 1; dx++)
+
+        for (int dy = 0; dy <= 2; dy++) {
+            for (int dx = -1; dx <= 1; dx++) {
                 for (int dz = -1; dz <= 1; dz++) {
                     boolean wall = Math.abs(dx) == 1 || Math.abs(dz) == 1;
                     if (dy < 2 && !wall) continue;
                     BlockPos p = base.add(dx, dy, dz);
-                    if (!mc.world.getBlockState(p).isReplaceable()) continue;
-                    if (mc.player.getEyePos().distanceTo(Vec3d.ofCenter(p)) > num("Zasieg")) continue;
-                    todo.add(p);
+                    if (canPlaceAt(mc, p)) {
+                        todo.add(p);
+                    }
                 }
+            }
+        }
+
         if (todo.isEmpty()) return;
-        int slot = slotFor();
+
+        // Buduj od dołu i bliżej gracza
+        todo.sort(Comparator.comparingInt(BlockPos::getY)
+                .thenComparingDouble(p -> mc.player.getEyePos().squaredDistanceTo(Vec3d.ofCenter(p))));
+
+        int slot = slotFor(mc);
         if (slot < 0) return;
+
         int prev = mc.player.getInventory().selectedSlot;
-        mc.player.getInventory().selectedSlot = slot;
+        int maxPerTick = Math.max(1, (int) num("Bloki na tick"));
         int placed = 0;
+
+        if (prev != slot) {
+            mc.player.getInventory().selectedSlot = slot;
+            if (mc.getNetworkHandler() != null) {
+                mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(slot));
+            }
+        }
+
         for (BlockPos p : todo) {
-            if (placed >= (int) num("Bloki na tick")) break;
+            if (placed >= maxPerTick) break;
+
             for (Direction d : Direction.values()) {
-                BlockPos n = p.offset(d);
-                if (mc.world.getBlockState(n).isReplaceable()) continue;
-                Vec3d hit = Vec3d.ofCenter(n).add(Vec3d.of(d.getOpposite().getVector()).multiply(0.5));
-                mc.interactionManager.interactBlock(mc.player, Hand.MAIN_HAND,
-                        new BlockHitResult(hit, d.getOpposite(), n, false));
+                BlockPos neighbor = p.offset(d);
+                var neighborState = mc.world.getBlockState(neighbor);
+                if (neighborState.isReplaceable() || neighborState.isAir()) continue;
+
+                Vec3d hit = Vec3d.ofCenter(neighbor)
+                        .add(Vec3d.of(d.getOpposite().getVector()).multiply(0.5));
+
+                if (mc.player.getEyePos().distanceTo(hit) > num("Zasieg") + 0.5) continue;
+
+                faceVec(mc, hit);
+                mc.interactionManager.interactBlock(
+                        mc.player,
+                        Hand.MAIN_HAND,
+                        new BlockHitResult(hit, d.getOpposite(), neighbor, false)
+                );
                 mc.player.swingHand(Hand.MAIN_HAND);
                 placed++;
                 break;
             }
         }
-        mc.player.getInventory().selectedSlot = prev;
-        cd = (int) num("Opoznienie");
+
+        if (mc.player.getInventory().selectedSlot != prev) {
+            mc.player.getInventory().selectedSlot = prev;
+            if (mc.getNetworkHandler() != null) {
+                mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(prev));
+            }
+        }
+
+        cd = Math.max(0, (int) num("Opoznienie"));
     }
 }
