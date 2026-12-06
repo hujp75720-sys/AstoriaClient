@@ -6,7 +6,7 @@ import net.minecraft.registry.Registries;
 
 public class XRay extends Module {
     public XRay() {
-        super("X-Ray", "Pokazuje tylko wybrane bloki (PPM = wybor)");
+        super("X-Ray", "Pokazuje tylko wybrane bloki", "Render");
         usesBlocks = true;
         for (String s : new String[]{"diamond_ore", "deepslate_diamond_ore", "iron_ore", "gold_ore",
                 "emerald_ore", "ancient_debris", "redstone_ore", "lapis_ore", "coal_ore"})

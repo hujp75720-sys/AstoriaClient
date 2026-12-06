@@ -5,13 +5,11 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.util.Hand;
-import net.minecraft.util.math.Vec3d;
 
 public class KillAura extends Module {
     public KillAura() {
-        super("Aura", "Automatycznie bije najblizszych graczy");
+        super("Aura", "Automatycznie bije najblizszych graczy", "Combat");
         nums.put("Zasieg", 3.8);
-        nums.put("Obrot", 1.0);
         nums.put("Tylko gracze", 1.0);
     }
 
@@ -27,12 +25,6 @@ public class KillAura extends Module {
             if (d <= num("Zasieg") && d < bd) { bd = d; best = e; }
         }
         if (best == null) return;
-        if (num("Obrot") > 0) {
-            Vec3d t = best.getEyePos().subtract(mc.player.getEyePos());
-            double h = Math.sqrt(t.x * t.x + t.z * t.z);
-            mc.player.setYaw((float) Math.toDegrees(Math.atan2(t.z, t.x)) - 90f);
-            mc.player.setPitch((float) -Math.toDegrees(Math.atan2(t.y, h)));
-        }
         if (mc.player.getAttackCooldownProgress(0.5f) >= 0.95f) {
             mc.interactionManager.attackEntity(mc.player, best);
             mc.player.swingHand(Hand.MAIN_HAND);

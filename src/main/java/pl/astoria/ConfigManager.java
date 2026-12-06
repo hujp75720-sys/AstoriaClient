@@ -22,6 +22,7 @@ public class ConfigManager {
         for (Module m : AstoriaClient.modules.all) {
             JsonObject o = new JsonObject();
             o.addProperty("enabled", m.enabled);
+            o.addProperty("key", m.key);
             JsonObject nums = new JsonObject();
             m.nums.forEach(nums::addProperty);
             o.add("nums", nums);
@@ -30,15 +31,24 @@ public class ConfigManager {
             o.add("blocks", blocks);
             root.add(m.name, o);
         }
+        JsonObject hud = new JsonObject();
+        hud.addProperty("x", Hud.x);
+        hud.addProperty("y", Hud.y);
+        root.add("_hud", hud);
         return root;
     }
 
     public static void fromJson(JsonObject root) {
+        if (root.has("_hud")) {
+            Hud.x = root.getAsJsonObject("_hud").get("x").getAsInt();
+            Hud.y = root.getAsJsonObject("_hud").get("y").getAsInt();
+        }
         for (Module m : AstoriaClient.modules.all) {
             if (!root.has(m.name)) continue;
             JsonObject o = root.getAsJsonObject(m.name);
             boolean en = o.has("enabled") && o.get("enabled").getAsBoolean();
             if (en != m.enabled) m.toggle();
+            if (o.has("key")) m.key = o.get("key").getAsInt();
             if (o.has("nums")) o.getAsJsonObject("nums").entrySet()
                     .forEach(e -> m.nums.put(e.getKey(), e.getValue().getAsDouble()));
             if (o.has("blocks")) {

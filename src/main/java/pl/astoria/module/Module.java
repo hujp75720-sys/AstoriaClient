@@ -2,17 +2,22 @@ package pl.astoria.module;
 
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gui.DrawContext;
 
 import java.util.*;
 
 public abstract class Module {
-    public final String name, description;
+    public final String name, description, category;
     public boolean enabled;
+    public int key = -1;
+    public boolean wasDown = false;
     public final Map<String, Double> nums = new LinkedHashMap<>();
     public final List<String> blocks = new ArrayList<>();
     public boolean usesBlocks = false;
 
-    protected Module(String name, String description) { this.name = name; this.description = description; }
+    protected Module(String name, String description, String category) {
+        this.name = name; this.description = description; this.category = category;
+    }
 
     public void toggle() {
         enabled = !enabled;
@@ -24,4 +29,5 @@ public abstract class Module {
     public void onDisable() {}
     public void onTick(MinecraftClient mc) {}
     public void onRender(WorldRenderContext ctx) {}
+    public void onHud(DrawContext g, float tickDelta) {}
 }

@@ -1,6 +1,8 @@
 package pl.astoria.module;
 
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.Item;
 import net.minecraft.registry.Registries;
 import net.minecraft.util.Hand;
@@ -15,8 +17,9 @@ import java.util.List;
 
 public class AutoHouse extends Module {
     public AutoHouse() {
-        super("AutoDomek", "Buduje domek wokol Ciebie (PPM = wybor blokow)");
+        super("AutoDomek", "Zamyka najblizszego gracza w domku", "Utility");
         usesBlocks = true;
+        nums.put("Zasieg", 4.5);
         nums.put("Bloki na tick", 2.0);
         blocks.add("minecraft:obsidian");
     }
@@ -30,10 +33,23 @@ public class AutoHouse extends Module {
         return -1;
     }
 
+    private PlayerEntity target(MinecraftClient mc) {
+        PlayerEntity best = null;
+        double bd = Double.MAX_VALUE;
+        for (Entity e : mc.world.getEntities()) {
+            if (!(e instanceof PlayerEntity p) || p == mc.player || !p.isAlive()) continue;
+            double d = mc.player.distanceTo(p);
+            if (d <= num("Zasieg") + 2 && d < bd) { bd = d; best = p; }
+        }
+        return best;
+    }
+
     @Override
     public void onTick(MinecraftClient mc) {
         if (mc.currentScreen != null) return;
-        BlockPos base = mc.player.getBlockPos();
+        PlayerEntity t = target(mc);
+        if (t == null) return;
+        BlockPos base = t.getBlockPos();
         List<BlockPos> todo = new ArrayList<>();
         for (int dy = 0; dy <= 2; dy++)
             for (int dx = -1; dx <= 1; dx++)
@@ -41,7 +57,9 @@ public class AutoHouse extends Module {
                     boolean wall = Math.abs(dx) == 1 || Math.abs(dz) == 1;
                     if (dy < 2 && !wall) continue;
                     BlockPos p = base.add(dx, dy, dz);
-                    if (mc.world.getBlockState(p).isReplaceable()) todo.add(p);
+                    if (!mc.world.getBlockState(p).isReplaceable()) continue;
+                    if (mc.player.getEyePos().distanceTo(Vec3d.ofCenter(p)) > num("Zasieg")) continue;
+                    todo.add(p);
                 }
         if (todo.isEmpty()) return;
         int slot = slotFor();
