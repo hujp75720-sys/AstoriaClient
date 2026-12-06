@@ -41,10 +41,17 @@ public class ConfigManager {
         hud.addProperty("y", Hud.y);
         hud.addProperty("scale", Hud.scale);
         root.add("_hud", hud);
+        JsonArray fr = new JsonArray();
+        Friends.list.forEach(fr::add);
+        root.add("_friends", fr);
         return root;
     }
 
     public static void fromJson(JsonObject root) {
+        if (root.has("_friends")) {
+            Friends.list.clear();
+            root.getAsJsonArray("_friends").forEach(f -> Friends.list.add(f.getAsString()));
+        }
         if (root.has("_hud")) {
             JsonObject h = root.getAsJsonObject("_hud");
             if (h.has("x")) Hud.x = h.get("x").getAsInt();
@@ -87,6 +94,7 @@ public class ConfigManager {
     public static String export() {
         try {
             JsonObject r = toJson();
+            r.remove("_friends");
             r.addProperty("_owner", MinecraftClient.getInstance().getSession().getUsername());
             ByteArrayOutputStream bo = new ByteArrayOutputStream();
             try (GZIPOutputStream gz = new GZIPOutputStream(bo)) {

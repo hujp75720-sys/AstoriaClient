@@ -72,7 +72,7 @@ public class XRay extends Module {
                 }
         res.sort(Comparator.comparingDouble(p -> p.getSquaredDistance(mc.player.getPos())));
         found.clear();
-        for (int i = 0; i < Math.min(64, res.size()); i++) found.add(res.get(i));
+        for (int i = 0; i < Math.min(24, res.size()); i++) found.add(res.get(i));
     }
 
     private static void line(BufferBuilder b, Matrix4f m, double x1, double y1, double z1, double x2, double y2, double z2) {

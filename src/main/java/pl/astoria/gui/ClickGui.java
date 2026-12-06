@@ -57,6 +57,7 @@ public class ClickGui extends Screen {
         g.fill(x + 12, by - 4, x + sw - 12, by - 3, 0xFF2A2636);
         sideItem(g, "Configi", by, false);
         sideItem(g, "Interfejs", by + 28, false);
+        sideItem(g, "Znajomi", by + 56, false);
 
         var tex = mc.player != null ? mc.player.getSkinTexture() : null;
         if (tex != null) {
@@ -96,6 +97,7 @@ public class ClickGui extends Screen {
         if (mx >= x + 8 && mx <= x + sw - 8) {
             if (my >= by && my <= by + 24) { client.setScreen(new ConfigScreen(this)); return true; }
             if (my >= by + 28 && my <= by + 52) { client.setScreen(new HudEditor()); return true; }
+            if (my >= by + 56 && my <= by + 80) { client.setScreen(new FriendsScreen(this)); return true; }
         }
         int cx = x + sw + 14, ry = y + 34;
         for (Module m : list()) {

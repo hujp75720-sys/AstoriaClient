@@ -38,6 +38,7 @@ public class AutoHouse extends Module {
         double bd = Double.MAX_VALUE;
         for (Entity e : mc.world.getEntities()) {
             if (!(e instanceof PlayerEntity p) || p == mc.player || !p.isAlive()) continue;
+            if (pl.astoria.Friends.is(p.getName().getString())) continue;
             double d = mc.player.distanceTo(p);
             if (d <= num("Zasieg") + 2 && d < bd) { bd = d; best = p; }
         }

@@ -21,6 +21,7 @@ public class KillAura extends Module {
         for (Entity e : mc.world.getEntities()) {
             if (e == mc.player || !(e instanceof LivingEntity le) || !le.isAlive()) continue;
             if (num("Tylko gracze") > 0 && !(e instanceof PlayerEntity)) continue;
+            if (e instanceof PlayerEntity fp && pl.astoria.Friends.is(fp.getName().getString())) continue;
             double d = mc.player.distanceTo(e);
             if (d <= num("Zasieg") && d < bd) { bd = d; best = e; }
         }

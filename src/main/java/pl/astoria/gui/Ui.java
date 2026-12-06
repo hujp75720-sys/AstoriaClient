@@ -50,6 +50,7 @@ public class Ui {
             case "X-Ray" -> Items.DIAMOND_ORE;
             case "NameTags" -> Items.NAME_TAG;
             case "AutoDrip" -> Items.POINTED_DRIPSTONE;
+            case "Znajomi" -> Items.PLAYER_HEAD;
             default -> Items.PAPER;
         };
     }
