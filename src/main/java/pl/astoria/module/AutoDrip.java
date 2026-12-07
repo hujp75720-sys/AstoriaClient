@@ -24,21 +24,22 @@ import java.util.List;
 
 public class AutoDrip extends Module {
     private int cd = 0;
-    private int step = 0; // 0 = stawianie dripstone, 1 = shift-klik klapy
+    private int step = 0; // 0 = stawianie, 1 = shift-klik
     private BlockPos activeTrap = null;
     private int savedSlot = -1;
+    private boolean wasSneaking = false;
 
     public AutoDrip() {
-        super("AutoDrip", "Stawia dripstone pod klapą i spuszcza go", "Combat");
+        super("AutoDrip", "Stawia dripstone + shift-klika klapę (silent)", "Combat");
         usesBlocks = true;
-        nums.put("Zasieg", 4.5);
-        nums.put("Opoznienie", 1.0);
+        nums.put("Zasieg", 4.4);
+        nums.put("Opoznienie", 2.0);
         blocks.add("minecraft:pointed_dripstone");
     }
 
     @Override
     public void onDisable() {
-        stopSneak(MinecraftClient.getInstance());
+        forceStopSneak(MinecraftClient.getInstance());
         restoreSlot();
         activeTrap = null;
         step = 0;
@@ -58,25 +59,29 @@ public class AutoDrip extends Module {
         }
     }
 
-    private void startSneak(MinecraftClient mc) {
+    private void forceStopSneak(MinecraftClient mc) {
         if (mc.player == null) return;
-        mc.player.setSneaking(true);
-        if (mc.getNetworkHandler() != null) {
-            mc.getNetworkHandler().sendPacket(
-                    new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.PRESS_SHIFT_KEY)
-            );
+        if (mc.player.isSneaking() || wasSneaking) {
+            mc.player.setSneaking(false);
+            if (mc.getNetworkHandler() != null) {
+                mc.getNetworkHandler().sendPacket(
+                        new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.RELEASE_SHIFT_KEY)
+                );
+            }
+            wasSneaking = false;
         }
     }
 
-    private void stopSneak(MinecraftClient mc) {
+    private void startSneak(MinecraftClient mc) {
         if (mc.player == null) return;
-        if (mc.player.isSneaking()) {
-            mc.player.setSneaking(false);
-        }
-        if (mc.getNetworkHandler() != null) {
-            mc.getNetworkHandler().sendPacket(
-                    new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.RELEASE_SHIFT_KEY)
-            );
+        if (!mc.player.isSneaking()) {
+            mc.player.setSneaking(true);
+            if (mc.getNetworkHandler() != null) {
+                mc.getNetworkHandler().sendPacket(
+                        new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.PRESS_SHIFT_KEY)
+                );
+            }
+            wasSneaking = true;
         }
     }
 
@@ -117,13 +122,12 @@ public class AutoDrip extends Module {
 
         List<BlockPos> found = new ArrayList<>();
         for (int dx = -r; dx <= r; dx++) {
-            for (int dy = -2; dy <= 2; dy++) {
+            for (int dy = -2; dy <= 3; dy++) {
                 for (int dz = -r; dz <= r; dz++) {
                     BlockPos pos = origin.add(dx, dy, dz);
                     BlockState state = mc.world.getBlockState(pos);
                     if (state.getBlock() instanceof TrapdoorBlock) {
-                        Vec3d center = Vec3d.ofCenter(pos);
-                        if (mc.player.getEyePos().distanceTo(center) <= maxDist) {
+                        if (mc.player.getEyePos().distanceTo(Vec3d.ofCenter(pos)) <= maxDist) {
                             found.add(pos);
                         }
                     }
@@ -137,26 +141,23 @@ public class AutoDrip extends Module {
         return found.isEmpty() ? null : found.get(0);
     }
 
-    private boolean tryPlaceDripstone(MinecraftClient mc, BlockPos underTrap) {
-        // Miejsce pod klapą
-        BlockPos placePos = underTrap.down();
+    private boolean tryPlaceDripstone(MinecraftClient mc, BlockPos trapPos) {
+        BlockPos placePos = trapPos.down();
 
         if (!mc.world.getBlockState(placePos).isReplaceable()) {
-            return false; // już coś stoi
+            return mc.world.getBlockState(placePos).isOf(Blocks.POINTED_DRIPSTONE);
         }
 
-        // Szukamy sąsiada do postawienia
         for (Direction d : Direction.values()) {
             BlockPos neighbor = placePos.offset(d);
-            BlockState neighborState = mc.world.getBlockState(neighbor);
-            if (neighborState.isReplaceable() || neighborState.isAir()) continue;
+            BlockState ns = mc.world.getBlockState(neighbor);
+            if (ns.isReplaceable() || ns.isAir()) continue;
 
             Direction side = d.getOpposite();
             Vec3d hit = Vec3d.ofCenter(neighbor).add(Vec3d.of(side.getVector()).multiply(0.5));
 
-            if (mc.player.getEyePos().distanceTo(hit) > num("Zasieg") + 0.8) continue;
+            if (mc.player.getEyePos().distanceTo(hit) > num("Zasieg") + 0.7) continue;
 
-            // Przełącz na dripstone
             int slot = slotFor(mc);
             if (slot < 0) return false;
 
@@ -168,7 +169,11 @@ public class AutoDrip extends Module {
                 }
             }
 
+            // Silent rotation
+            float oldYaw = mc.player.getYaw();
+            float oldPitch = mc.player.getPitch();
             float[] rot = getRotations(mc, hit);
+
             if (mc.getNetworkHandler() != null) {
                 mc.getNetworkHandler().sendPacket(
                         new PlayerMoveC2SPacket.LookAndOnGround(rot[0], rot[1], mc.player.isOnGround())
@@ -181,27 +186,36 @@ public class AutoDrip extends Module {
                     new BlockHitResult(hit, side, neighbor, false)
             );
             mc.player.swingHand(Hand.MAIN_HAND);
+
+            // Przywróć starą rotację
+            if (mc.getNetworkHandler() != null) {
+                mc.getNetworkHandler().sendPacket(
+                        new PlayerMoveC2SPacket.LookAndOnGround(oldYaw, oldPitch, mc.player.isOnGround())
+                );
+            }
             return true;
         }
         return false;
     }
 
-    private void clickTrapdoor(MinecraftClient mc, BlockPos pos, boolean sneak) {
-        Vec3d hit = Vec3d.ofCenter(pos).add(0.0, 0.25, 0.0);
+    private void shiftClickTrapdoor(MinecraftClient mc, BlockPos pos) {
+        Vec3d hit = Vec3d.ofCenter(pos).add(0, 0.2, 0);
+
+        float oldYaw = mc.player.getYaw();
+        float oldPitch = mc.player.getPitch();
         float[] rot = getRotations(mc, hit);
 
+        // 1. Wyślij rotację
         if (mc.getNetworkHandler() != null) {
             mc.getNetworkHandler().sendPacket(
                     new PlayerMoveC2SPacket.LookAndOnGround(rot[0], rot[1], mc.player.isOnGround())
             );
         }
 
-        if (sneak) {
-            startSneak(mc);
-        } else {
-            stopSneak(mc);
-        }
+        // 2. Wciśnij shift
+        startSneak(mc);
 
+        // 3. Kliknij klapę
         mc.interactionManager.interactBlock(
                 mc.player,
                 Hand.MAIN_HAND,
@@ -209,9 +223,14 @@ public class AutoDrip extends Module {
         );
         mc.player.swingHand(Hand.MAIN_HAND);
 
-        // Od razu puść shift
-        if (sneak) {
-            stopSneak(mc);
+        // 4. Puść shift
+        forceStopSneak(mc);
+
+        // 5. Przywróć rotację
+        if (mc.getNetworkHandler() != null) {
+            mc.getNetworkHandler().sendPacket(
+                    new PlayerMoveC2SPacket.LookAndOnGround(oldYaw, oldPitch, mc.player.isOnGround())
+            );
         }
     }
 
@@ -227,57 +246,47 @@ public class AutoDrip extends Module {
 
         int delay = Math.max(1, (int) num("Opoznienie"));
 
-        // Znajdź / odśwież target
         if (activeTrap == null || !(mc.world.getBlockState(activeTrap).getBlock() instanceof TrapdoorBlock)) {
             activeTrap = findNearestTrapdoor(mc);
             step = 0;
         }
 
         if (activeTrap == null) {
-            stopSneak(mc);
+            forceStopSneak(mc);
             restoreSlot();
             return;
         }
 
-        // Za daleko?
         if (mc.player.getEyePos().distanceTo(Vec3d.ofCenter(activeTrap)) > num("Zasieg")) {
-            activeTrap = findNearestTrapdoor(mc);
+            activeTrap = null;
             step = 0;
-            if (activeTrap == null) {
-                stopSneak(mc);
-                restoreSlot();
-                return;
-            }
+            forceStopSneak(mc);
+            return;
         }
 
         BlockPos under = activeTrap.down();
-        boolean hasDripstone = mc.world.getBlockState(under).isOf(Blocks.POINTED_DRIPSTONE);
+        boolean hasDrip = mc.world.getBlockState(under).isOf(Blocks.POINTED_DRIPSTONE);
 
         if (step == 0) {
-            // Najpierw postaw dripstone jeśli go nie ma
-            if (!hasDripstone) {
+            if (!hasDrip) {
                 if (tryPlaceDripstone(mc, activeTrap)) {
                     cd = delay;
                     return;
                 } else {
-                    // Nie dało się postawić – spróbuj następną klapę
+                    // Nie dało się postawić - szukaj innej klapy
                     activeTrap = null;
-                    step = 0;
                     cd = delay;
                     return;
                 }
             }
-
-            // Dripstone już jest → przejdź do spuszczania
             step = 1;
         }
 
         if (step == 1) {
-            // Shift-klik klapy żeby spuścić
-            clickTrapdoor(mc, activeTrap, true);
+            shiftClickTrapdoor(mc, activeTrap);
             step = 0;
-            activeTrap = null; // weź następną w kolejnym ticku
-            cd = delay;
+            activeTrap = null; // weź następną
+            cd = delay + 1;
             restoreSlot();
         }
     }
