@@ -14,6 +14,7 @@ public class ModuleManager {
     public final Fov fov = add(new Fov());
     public final XRay xray = add(new XRay());
     public final NameTags nameTags = add(new NameTags());
+    public final TridentBoost tridentBoost = add(new TridentBoost());
 
     private <T extends Module> T add(T m) { all.add(m); return m; }
 }
