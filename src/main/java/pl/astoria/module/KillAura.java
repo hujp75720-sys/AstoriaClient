@@ -115,7 +115,7 @@ public class KillAura extends Module {
         // Tylko jeden look packet przed atakiem
         if (mc.getNetworkHandler() != null) {
             mc.getNetworkHandler().sendPacket(
-                    new PlayerMoveC2SPacket.LookOnly(rot[0], rot[1], mc.player.isOnGround())
+                    new PlayerMoveC2SPacket.LookAndOnGround(rot[0], rot[1], mc.player.isOnGround())
             );
         }
 
@@ -126,7 +126,7 @@ public class KillAura extends Module {
         // Od razu przywracamy starą rotację
         if (mc.getNetworkHandler() != null) {
             mc.getNetworkHandler().sendPacket(
-                    new PlayerMoveC2SPacket.LookOnly(oldYaw, oldPitch, mc.player.isOnGround())
+                    new PlayerMoveC2SPacket.LookAndOnGround(oldYaw, oldPitch, mc.player.isOnGround())
             );
         }
 
