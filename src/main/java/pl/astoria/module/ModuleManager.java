@@ -1,5 +1,7 @@
 package pl.astoria.module;
 
+import pl.astoria.gui.AutoRynek;
+
 import java.util.*;
 
 public class ModuleManager {
