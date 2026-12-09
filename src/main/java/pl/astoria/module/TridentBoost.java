@@ -4,22 +4,26 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
-import net.minecraft.network.packet.c2s.play.PlayerInteractItemC2SPacket;
+import net.minecraft.network.packet.c2s.play.ClientCommandC2SPacket;
 import net.minecraft.util.Hand;
+import net.minecraft.util.math.Vec3d;
 
 public class TridentBoost extends Module {
     private int cd = 0;
 
     public TridentBoost() {
         super("TridentBoost", "Latanie trójzębem w powietrzu (bez wody)", "Combat");
-        nums.put("Sila", 1.6);
-        nums.put("Opoznienie", 8.0);
+        nums.put("Sila", 1.5);
+        nums.put("Opoznienie", 10.0);
+        // Jeśli masz elytrę na klatce, włącza lot ślizgowy (prawdziwe latanie zamiast skakania)
+        bools.put("AutoElytra", true);
     }
 
     @Override
     public void onTick(MinecraftClient mc) {
         if (mc.player == null || mc.world == null || mc.getNetworkHandler() == null) return;
         if (mc.currentScreen != null) return;
+
         if (cd > 0) {
             cd--;
             return;
@@ -31,27 +35,41 @@ public class TridentBoost extends Module {
         boolean hasTrident = main.isOf(Items.TRIDENT) || off.isOf(Items.TRIDENT);
         if (!hasTrident) return;
 
-        // Działa tylko gdy jesteś w powietrzu
+        // Działa w powietrzu poza wodą i lawą (skocz, żeby zacząć)
         if (mc.player.isOnGround() || mc.player.isTouchingWater() || mc.player.isInLava()) return;
 
-        Hand hand = main.isOf(Items.TRIDENT) ? Hand.MAIN_HAND : Hand.OFF_HAND;
+        // Opcjonalnie: automatyczne otwarcie elytry, żeby lecieć jak po Riptide w locie
+        if (bool("AutoElytra") && !mc.player.isGliding()) {
+            ItemStack chest = mc.player.getEquippedStack(EquipmentSlot.CHEST);
+            if (chest.isOf(Items.ELYTRA)) {
+                mc.player.startGliding();
+                mc.getNetworkHandler().sendPacket(
+                    new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.START_FALL_FLYING)
+                );
+            }
+        }
 
-        // Używamy trójzęba (riptide-like)
-        mc.interactionManager.interactItem(mc.player, hand);
+        Hand hand = main.isOf(Items.TRIDENT) ? Hand.MAIN_HAND : Hand.OFF_HAND;
         mc.player.swingHand(hand);
 
-        // Lekki boost do przodu + w górę
-        double power = num("Sila") * 0.42;
-        float yaw = mc.player.getYaw() * 0.017453292F;
-        float pitch = mc.player.getPitch() * 0.017453292F;
+        // Kierunek patrzenia dokładnie jak przy Riptide
+        Vec3d look = mc.player.getRotationVec(1.0F);
+        double speed = num("Sila");
 
-        double mx = -Math.sin(yaw) * Math.cos(pitch) * power;
-        double my = -Math.sin(pitch) * power * 0.75 + 0.18;
-        double mz = Math.cos(yaw) * Math.cos(pitch) * power;
+        // Nadajemy płynny pęd w stronę celownika (bez sztucznego podbijania w górę jak przy skoku)
+        Vec3d currentVel = mc.player.getVelocity();
+        double vx = look.x * speed;
+        double vy = look.y * speed * 0.85;
+        double vz = look.z * speed;
 
-        mc.player.addVelocity(mx, my, mz);
+        // Łagodniejsze nadpisanie prędkości zmniejsza ryzyko cofania przez serwer/antycheat
+        mc.player.setVelocity(
+            currentVel.x * 0.25 + vx * 0.75,
+            currentVel.y * 0.25 + vy * 0.75,
+            currentVel.z * 0.25 + vz * 0.75
+        );
         mc.player.velocityModified = true;
 
-        cd = Math.max(4, (int) num("Opoznienie"));
+        cd = Math.max(2, (int) num("Opoznienie"));
     }
 }
