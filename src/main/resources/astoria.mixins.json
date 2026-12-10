@@ -2,6 +2,18 @@
   "required": true,
   "package": "pl.astoria.mixin",
   "compatibilityLevel": "JAVA_17",
-  "client": ["BlockMixin", "EntityMixin", "EntityRendererMixin", "SodiumOcclusionMixin", "BlockStateMixin", "CameraMixin", "KeyboardInputMixin", "GameRendererMixin"],
-  "injectors": { "defaultRequire": 1 }
+  "client": [
+    "BlockMixin",
+    "EntityMixin",
+    "EntityRendererMixin",
+    "SodiumOcclusionMixin",
+    "BlockStateMixin",
+    "CameraMixin",
+    "KeyboardInputMixin",
+    "GameRendererMixin",
+    "HandledScreenMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
 }

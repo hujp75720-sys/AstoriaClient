@@ -40,18 +40,32 @@ public class AutoRynek extends Module {
         nums.put("MaxStron", 15.0);
     }
 
+    /**
+     * Wywoływane przy środkowym przycisku myszy na slocie.
+     * Musi być podpięte w mixinie (HandledScreen.mouseClicked).
+     */
     public static void handleMiddleClick(MinecraftClient mc, Slot slot) {
+        if (mc == null || mc.player == null) return;
         if (slot == null || !slot.hasStack()) return;
+
+        // Nie bierzemy itemów z ekwipunku gracza
+        if (slot.inventory == mc.player.getInventory()) return;
+
         String cleanName = Formatting.strip(slot.getStack().getName().getString());
         if (cleanName == null || cleanName.isEmpty()) return;
 
         targetItemName = cleanName.trim();
+        maxPrice = 0.0;
+        activeSnipe = false;
+
+        // Otwieramy GUI z ustawieniem ceny
         mc.setScreen(new AutoRynekScreen(mc.currentScreen, targetItemName));
     }
 
     @Override
     public void onTick(MinecraftClient mc) {
         if (mc.player == null || mc.world == null || mc.interactionManager == null) return;
+
         if (!activeSnipe || targetItemName.isEmpty() || maxPrice <= 0) {
             state = State.SCANNING;
             pageTurns = 0;
@@ -70,12 +84,14 @@ public class AutoRynek extends Module {
 
         int baseDelay = Math.max(2, (int) num("OpoznienieTick"));
         maxPageTurns = Math.max(1, (int) num("MaxStron"));
+
         String title = Formatting.strip(screen.getTitle().getString());
         String lowerTitle = title != null ? title.toLowerCase() : "";
         int syncId = screen.getScreenHandler().syncId;
 
+        // === EKRAN POTWIERDZENIA ===
         if (lowerTitle.contains("zakup") || lowerTitle.contains("potwierdz") || lowerTitle.contains("confirm")) {
-            Slot confirmSlot = findConfirmSlot(mc, screen);
+            Slot confirmSlot = findConfirmSlot(screen);
             if (confirmSlot != null) {
                 mc.interactionManager.clickSlot(syncId, confirmSlot.id, 0, SlotActionType.PICKUP, mc.player);
                 cooldown = baseDelay + 2;
@@ -84,6 +100,7 @@ public class AutoRynek extends Module {
             return;
         }
 
+        // === SZUKANIE NAJLEPSZEJ OFERTY ===
         Slot bestDeal = null;
         double bestPrice = Double.MAX_VALUE;
 
@@ -112,7 +129,8 @@ public class AutoRynek extends Module {
             return;
         }
 
-        Slot nextPageSlot = findNavSlot(mc, screen, "następna strona", "nastepna strona", "next");
+        // === PRZECHODZENIE NA NASTĘPNĄ STRONĘ ===
+        Slot nextPageSlot = findNavSlot(screen, "następna strona", "nastepna strona", "next", "dalej");
         if (nextPageSlot != null && pageTurns < maxPageTurns) {
             mc.interactionManager.clickSlot(syncId, nextPageSlot.id, 0, SlotActionType.PICKUP, mc.player);
             pageTurns++;
@@ -121,7 +139,8 @@ public class AutoRynek extends Module {
             return;
         }
 
-        Slot prevPageSlot = findNavSlot(mc, screen, "poprzednia strona", "previous", "prev");
+        // === WRACANIE NA PIERWSZĄ STRONĘ ===
+        Slot prevPageSlot = findNavSlot(screen, "poprzednia strona", "previous", "prev", "wstecz");
         if (prevPageSlot != null && pageTurns > 0) {
             mc.interactionManager.clickSlot(syncId, prevPageSlot.id, 0, SlotActionType.PICKUP, mc.player);
             pageTurns = 0;
@@ -129,24 +148,29 @@ public class AutoRynek extends Module {
         }
     }
 
-    private Slot findConfirmSlot(MinecraftClient mc, HandledScreen<?> screen) {
+    private Slot findConfirmSlot(HandledScreen<?> screen) {
         for (Slot slot : screen.getScreenHandler().slots) {
-            if (slot.inventory == mc.player.getInventory() || !slot.hasStack()) continue;
+            if (slot.inventory == MinecraftClient.getInstance().player.getInventory() || !slot.hasStack()) continue;
+
             String name = Formatting.strip(slot.getStack().getName().getString());
             if (name == null) continue;
+
             String lower = name.toLowerCase();
-            if (lower.contains("potwierdz") || lower.contains("kup") || lower.contains("tak") || lower.contains("akceptuj") || lower.contains("confirm")) {
+            if (lower.contains("potwierdz") || lower.contains("kup") || lower.contains("tak")
+                    || lower.contains("akceptuj") || lower.contains("confirm") || lower.contains("yes")) {
                 return slot;
             }
         }
         return null;
     }
 
-    private Slot findNavSlot(MinecraftClient mc, HandledScreen<?> screen, String... keywords) {
+    private Slot findNavSlot(HandledScreen<?> screen, String... keywords) {
         for (Slot slot : screen.getScreenHandler().slots) {
-            if (slot.inventory == mc.player.getInventory() || !slot.hasStack()) continue;
+            if (slot.inventory == MinecraftClient.getInstance().player.getInventory() || !slot.hasStack()) continue;
+
             String name = Formatting.strip(slot.getStack().getName().getString());
             if (name == null) continue;
+
             String lower = name.toLowerCase();
             for (String kw : keywords) {
                 if (lower.contains(kw)) {
@@ -162,8 +186,8 @@ public class AutoRynek extends Module {
         for (Text line : lore) {
             String raw = Formatting.strip(line.getString());
             if (raw == null) continue;
-            String lower = raw.toLowerCase();
 
+            String lower = raw.toLowerCase();
             if (!lower.contains("cena") && !lower.contains("koszt") && !lower.contains("$")) continue;
 
             Matcher parenMatcher = EXACT_PAREN_PATTERN.matcher(raw);
