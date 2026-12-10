@@ -192,3 +192,9 @@ public class BaseFinder extends Module {
     }
 
     private boolean isSolidWall(MinecraftClient mc, int x, int y, int z) {
+        if (!mc.world.isChunkLoaded(x >> 4, z >> 4)) return false;
+        BlockPos p = new BlockPos(x, y, z);
+        BlockState state = mc.world.getBlockState(p);
+        return state.isSolidBlock(mc.world, p);
+    }
+}
