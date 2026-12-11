@@ -15,6 +15,9 @@ import java.util.concurrent.ThreadLocalRandom;
 
 public class KillAura extends Module {
     private int hitDelay = 0;
+    private float lastYaw = 0;
+    private float lastPitch = 0;
+    private boolean rotated = false;
 
     public KillAura() {
         super("Aura", "Spokojna silent Aura 1.16.5", "Combat");
@@ -22,7 +25,7 @@ public class KillAura extends Module {
         nums.put("Gracze", 1.0);
         nums.put("Moby", 0.0);
         nums.put("Tylko widoczni", 1.0);
-        nums.put("Opoznienie", 2.0); // ważne – nie stawiaj za nisko
+        nums.put("Opoznienie", 3.0); // trochę wyżej – mniej spamu
     }
 
     private static double reach(Vec3d eye, Box b) {
@@ -36,14 +39,10 @@ public class KillAura extends Module {
         Vec3d eye = mc.player.getEyePos();
         Box box = target.getBoundingBox();
 
-        double tx = MathHelper.clamp(eye.x, box.minX + 0.1, box.maxX - 0.1);
-        double ty = box.minY + (box.maxY - box.minY) * 0.55;
-        double tz = MathHelper.clamp(eye.z, box.minZ + 0.1, box.maxZ - 0.1);
-
-        // mały jitter
-        tx += ThreadLocalRandom.current().nextDouble(-0.04, 0.04);
-        ty += ThreadLocalRandom.current().nextDouble(-0.05, 0.05);
-        tz += ThreadLocalRandom.current().nextDouble(-0.04, 0.04);
+        // celujemy trochę wyżej w klatkę piersiową (stabilniejsze hitboxy)
+        double tx = MathHelper.clamp(eye.x, box.minX + 0.15, box.maxX - 0.15);
+        double ty = box.minY + (box.maxY - box.minY) * 0.62;
+        double tz = MathHelper.clamp(eye.z, box.minZ + 0.15, box.maxZ - 0.15);
 
         double dx = tx - eye.x;
         double dy = ty - eye.y;
@@ -52,6 +51,7 @@ public class KillAura extends Module {
 
         float yaw = MathHelper.wrapDegrees((float) (MathHelper.atan2(dz, dx) * (180.0 / Math.PI)) - 90.0f);
         float pitch = MathHelper.clamp((float) -(MathHelper.atan2(dy, horiz) * (180.0 / Math.PI)), -90.0f, 90.0f);
+
         return new float[]{yaw, pitch};
     }
 
@@ -60,24 +60,34 @@ public class KillAura extends Module {
         if (mc.player == null || mc.world == null || mc.interactionManager == null) return;
         if (mc.currentScreen != null) return;
 
+        // przywróć starą rotację dopiero w następnym ticku (najważniejsza zmiana)
+        if (rotated) {
+            if (mc.getNetworkHandler() != null) {
+                mc.getNetworkHandler().sendPacket(
+                        new PlayerMoveC2SPacket.LookAndOnGround(lastYaw, lastPitch, mc.player.isOnGround())
+                );
+            }
+            rotated = false;
+        }
+
         if (hitDelay > 0) {
             hitDelay--;
             return;
         }
 
-        // Jak mocno skaczesz – nie ruszamy (to głównie powodowało lag + cofanie)
-        if (!mc.player.isOnGround() && mc.player.getVelocity().y > 0.22) {
+        // nie atakujemy w trakcie mocnego skoku / spadania
+        if (!mc.player.isOnGround() && Math.abs(mc.player.getVelocity().y) > 0.18) {
             return;
         }
 
-        // Czekamy na sensowny cooldown
-        if (mc.player.getAttackCooldownProgress(0.5f) < 0.92f) {
+        // pełny cooldown (1.16.5 jest wrażliwy)
+        if (mc.player.getAttackCooldownProgress(0.5f) < 0.95f) {
             return;
         }
 
         double range = num("Zasieg");
         Vec3d eye = mc.player.getEyePos();
-        Box searchBox = mc.player.getBoundingBox().expand(range + 0.6);
+        Box searchBox = mc.player.getBoundingBox().expand(range + 0.5);
 
         LivingEntity best = null;
         double bestScore = Double.MAX_VALUE;
@@ -98,7 +108,8 @@ public class KillAura extends Module {
             if (d > range) continue;
             if (num("Tylko widoczni") > 0 && !mc.player.canSee(le)) continue;
 
-            double score = d * 12.0 + le.getHealth();
+            // scoring: dystans + trochę HP (bliższe cele mają priorytet)
+            double score = d * 14.0 + le.getHealth() * 0.35;
             if (score < bestScore) {
                 bestScore = score;
                 best = le;
@@ -108,30 +119,24 @@ public class KillAura extends Module {
         if (best == null) return;
 
         // === SILENT HIT ===
-        float oldYaw = mc.player.getYaw();
-        float oldPitch = mc.player.getPitch();
+        lastYaw = mc.player.getYaw();
+        lastPitch = mc.player.getPitch();
+
         float[] rot = getRotations(mc, best);
 
-        // Tylko jeden look packet przed atakiem
         if (mc.getNetworkHandler() != null) {
             mc.getNetworkHandler().sendPacket(
                     new PlayerMoveC2SPacket.LookAndOnGround(rot[0], rot[1], mc.player.isOnGround())
             );
+            rotated = true; // przywrócimy w następnym ticku
         }
 
-        // Atak
+        // atak
         mc.interactionManager.attackEntity(mc.player, best);
         mc.player.swingHand(Hand.MAIN_HAND);
 
-        // Od razu przywracamy starą rotację
-        if (mc.getNetworkHandler() != null) {
-            mc.getNetworkHandler().sendPacket(
-                    new PlayerMoveC2SPacket.LookAndOnGround(oldYaw, oldPitch, mc.player.isOnGround())
-            );
-        }
-
-        // Opóźnienie (ważne na 1.16.5)
-        int baseDelay = Math.max(1, (int) num("Opoznienie"));
-        hitDelay = baseDelay + ThreadLocalRandom.current().nextInt(0, 2);
+        // delay – nie stawiaj za nisko
+        int baseDelay = Math.max(2, (int) num("Opoznienie"));
+        hitDelay = baseDelay + ThreadLocalRandom.current().nextInt(0, 3);
     }
 }

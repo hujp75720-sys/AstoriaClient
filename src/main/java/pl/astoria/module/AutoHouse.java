@@ -20,26 +20,34 @@ import net.minecraft.util.math.Vec3d;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.concurrent.ThreadLocalRandom;
 
 public class AutoHouse extends Module {
     private int cd = 0;
     private int savedSlot = -1;
-    private int placedThisTick = 0;
+    private int placeCooldown = 0;
+
+    // Rotacja – trzymamy ją dłużej
+    private float currentYaw = 0;
+    private float currentPitch = 0;
+    private boolean hasTargetRotation = false;
+    private int rotationHoldTicks = 0;
 
     public AutoHouse() {
-        super("AutoDomek", "Zamyka gracza w domku (mniej wykrywalne)", "Utility");
+        super("AutoDomek", "Zamyka gracza w domku (Grim-friendly)", "Utility");
         usesBlocks = true;
-        nums.put("Zasieg", 4.4);
-        nums.put("Bloki na tick", 2.0);   // lepiej 1-2 niż 3-4
-        nums.put("Opoznienie", 1.0);
+        nums.put("Zasieg", 4.2);
+        nums.put("Opoznienie", 5.0);        // bazowy delay między place'ami
+        nums.put("Trzymanie rotacji", 6.0); // ile ticków trzyma rotację po place
         blocks.add("minecraft:obsidian");
     }
 
     @Override
     public void onDisable() {
         restoreSlot();
+        hasTargetRotation = false;
         cd = 0;
-        placedThisTick = 0;
+        placeCooldown = 0;
         super.onDisable();
     }
 
@@ -75,7 +83,7 @@ public class AutoHouse extends Module {
 
     private PlayerEntity target(MinecraftClient mc) {
         if (mc.world == null || mc.player == null) return null;
-        double maxDist = num("Zasieg") + 1.2;
+        double maxDist = num("Zasieg") + 0.9;
         Box searchBox = mc.player.getBoundingBox().expand(maxDist);
 
         PlayerEntity best = null;
@@ -97,13 +105,11 @@ public class AutoHouse extends Module {
         if (mc.world == null || mc.player == null) return false;
         if (!mc.world.getBlockState(pos).isReplaceable()) return false;
 
-        double maxReach = num("Zasieg") + 0.75;
+        double maxReach = num("Zasieg") + 0.55;
         if (mc.player.getEyePos().distanceTo(Vec3d.ofCenter(pos)) > maxReach) return false;
 
         Box blockBox = new Box(pos);
-
-        // Twardy check kolizji z Tobą (z zapasem)
-        Box myBox = mc.player.getBoundingBox().expand(0.08);
+        Box myBox = mc.player.getBoundingBox().expand(0.15);
         if (myBox.intersects(blockBox)) return false;
 
         for (Entity e : nearby) {
@@ -125,6 +131,15 @@ public class AutoHouse extends Module {
         return new float[]{yaw, pitch};
     }
 
+    /** Sprawdza czy różnica rotacji nie jest zbyt duża (Grim RotationPlace) */
+    private boolean isRotationSafe(float currentYaw, float currentPitch, float targetYaw, float targetPitch) {
+        float yawDiff = MathHelper.wrapDegrees(targetYaw - currentYaw);
+        float pitchDiff = targetPitch - currentPitch;
+
+        // Grim lubi jak różnica nie jest ekstremalna w 1 tick
+        return Math.abs(yawDiff) < 95.0f && Math.abs(pitchDiff) < 70.0f;
+    }
+
     private boolean tryPlace(MinecraftClient mc, BlockPos p) {
         for (Direction d : Direction.values()) {
             BlockPos neighbor = p.offset(d);
@@ -134,33 +149,37 @@ public class AutoHouse extends Module {
             Direction side = d.getOpposite();
             Vec3d hit = Vec3d.ofCenter(neighbor).add(Vec3d.of(side.getVector()).multiply(0.5));
 
-            if (mc.player.getEyePos().distanceTo(hit) > num("Zasieg") + 0.75) continue;
+            if (mc.player.getEyePos().distanceTo(hit) > num("Zasieg") + 0.6) continue;
 
-            // === SILENT ===
-            float oldYaw = mc.player.getYaw();
-            float oldPitch = mc.player.getPitch();
             float[] rot = getRotations(mc, hit);
+
+            // Bezpieczeństwo rotacji
+            if (!isRotationSafe(mc.player.getYaw(), mc.player.getPitch(), rot[0], rot[1])) {
+                continue;
+            }
+
+            // Ustawiamy rotację i trzymamy ją
+            currentYaw = rot[0];
+            currentPitch = rot[1];
+            hasTargetRotation = true;
+            rotationHoldTicks = (int) num("Trzymanie rotacji") + ThreadLocalRandom.current().nextInt(0, 3);
 
             if (mc.getNetworkHandler() != null) {
                 mc.getNetworkHandler().sendPacket(
-                        new PlayerMoveC2SPacket.LookAndOnGround(rot[0], rot[1], mc.player.isOnGround())
+                        new PlayerMoveC2SPacket.LookAndOnGround(currentYaw, currentPitch, mc.player.isOnGround())
                 );
             }
 
-            mc.interactionManager.interactBlock(
+            boolean success = mc.interactionManager.interactBlock(
                     mc.player,
                     Hand.MAIN_HAND,
                     new BlockHitResult(hit, side, neighbor, false)
-            );
-            mc.player.swingHand(Hand.MAIN_HAND);
+            ).isAccepted();
 
-            // Od razu przywracamy starą rotację
-            if (mc.getNetworkHandler() != null) {
-                mc.getNetworkHandler().sendPacket(
-                        new PlayerMoveC2SPacket.LookAndOnGround(oldYaw, oldPitch, mc.player.isOnGround())
-                );
+            if (success) {
+                mc.player.swingHand(Hand.MAIN_HAND);
+                return true;
             }
-            return true;
         }
         return false;
     }
@@ -170,31 +189,44 @@ public class AutoHouse extends Module {
         if (mc.player == null || mc.world == null || mc.interactionManager == null) return;
         if (mc.currentScreen != null) return;
 
-        placedThisTick = 0;
+        // Trzymamy rotację przez kilka ticków (wygląda naturalniej)
+        if (hasTargetRotation) {
+            if (rotationHoldTicks > 0) {
+                rotationHoldTicks--;
+                // opcjonalnie można lekko korygować, ale na razie trzymamy
+            } else {
+                hasTargetRotation = false;
+            }
+        }
+
+        if (placeCooldown > 0) {
+            placeCooldown--;
+            return;
+        }
 
         if (cd > 0) {
             cd--;
             return;
         }
 
-        // Jak mocno skaczesz – nie stawiaj (mniej rubberbandu)
-        if (!mc.player.isOnGround() && mc.player.getVelocity().y > 0.28) {
-            return;
-        }
+        // Nie stawiaj podczas skoku / szybkiego ruchu
+        if (!mc.player.isOnGround() && Math.abs(mc.player.getVelocity().y) > 0.18) return;
 
-        // Jak bijesz – nie przeszkadzaj
-        if (mc.options.attackKey.isPressed()) {
-            return;
-        }
+        Vec3d vel = mc.player.getVelocity();
+        double horizontalSpeed = Math.sqrt(vel.x * vel.x + vel.z * vel.z);
+        if (horizontalSpeed > 0.28) return;
+
+        if (mc.options.attackKey.isPressed()) return;
 
         PlayerEntity t = target(mc);
         if (t == null) {
             restoreSlot();
+            hasTargetRotation = false;
             return;
         }
 
         BlockPos base = t.getBlockPos();
-        List<Entity> nearby = mc.world.getOtherEntities(mc.player, new Box(base).expand(2.8));
+        List<Entity> nearby = mc.world.getOtherEntities(mc.player, new Box(base).expand(2.5));
 
         List<BlockPos> todo = new ArrayList<>();
 
@@ -216,7 +248,7 @@ public class AutoHouse extends Module {
             return;
         }
 
-        // Najpierw dół, potem bliżej Ciebie
+        // Najpierw dół + bliżej gracza
         todo.sort(Comparator
                 .comparingInt(BlockPos::getY)
                 .thenComparingDouble(p -> mc.player.getEyePos().squaredDistanceTo(Vec3d.ofCenter(p)))
@@ -236,17 +268,13 @@ public class AutoHouse extends Module {
             }
         }
 
-        int maxPerTick = Math.max(1, (int) num("Bloki na tick"));
-
-        for (BlockPos p : todo) {
-            if (placedThisTick >= maxPerTick) break;
-            if (tryPlace(mc, p)) {
-                placedThisTick++;
-            }
-        }
-
-        if (placedThisTick > 0) {
-            cd = Math.max(1, (int) num("Opoznienie"));
+        // === TYLKO 1 BLOK ===
+        BlockPos targetPos = todo.get(0);
+        if (tryPlace(mc, targetPos)) {
+            // Duży delay + random (Grim FastPlace)
+            int baseDelay = Math.max(4, (int) num("Opoznienie"));
+            placeCooldown = baseDelay + ThreadLocalRandom.current().nextInt(0, 4);
+            cd = 1;
         }
     }
 }

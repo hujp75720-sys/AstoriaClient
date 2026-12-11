@@ -3,6 +3,7 @@ package pl.astoria.module;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.ingame.HandledScreen;
 import net.minecraft.client.item.TooltipContext;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.screen.slot.Slot;
 import net.minecraft.screen.slot.SlotActionType;
@@ -22,7 +23,10 @@ public class AutoRynek extends Module {
         TURNING_PAGE
     }
 
+    // === Dane snajpa ===
     public static String targetItemName = "";
+    public static Item targetItem = null;          // ← NOWE: dokładny item
+    public static String requiredLoreFragment = ""; // opcjonalnie (np. "Serce" w lore)
     public static double maxPrice = 0.0;
     public static boolean activeSnipe = false;
 
@@ -42,7 +46,6 @@ public class AutoRynek extends Module {
 
     /**
      * Wywoływane przy środkowym przycisku myszy na slocie.
-     * Musi być podpięte w mixinie (HandledScreen.mouseClicked).
      */
     public static void handleMiddleClick(MinecraftClient mc, Slot slot) {
         if (mc == null || mc.player == null) return;
@@ -51,14 +54,16 @@ public class AutoRynek extends Module {
         // Nie bierzemy itemów z ekwipunku gracza
         if (slot.inventory == mc.player.getInventory()) return;
 
-        String cleanName = Formatting.strip(slot.getStack().getName().getString());
+        ItemStack stack = slot.getStack();
+        String cleanName = Formatting.strip(stack.getName().getString());
         if (cleanName == null || cleanName.isEmpty()) return;
 
         targetItemName = cleanName.trim();
+        targetItem = stack.getItem();                 // ← zapamiętujemy dokładny item
+        requiredLoreFragment = "";                    // na razie puste, możesz dodać później
         maxPrice = 0.0;
         activeSnipe = false;
 
-        // Otwieramy GUI z ustawieniem ceny
         mc.setScreen(new AutoRynekScreen(mc.currentScreen, targetItemName));
     }
 
@@ -66,7 +71,7 @@ public class AutoRynek extends Module {
     public void onTick(MinecraftClient mc) {
         if (mc.player == null || mc.world == null || mc.interactionManager == null) return;
 
-        if (!activeSnipe || targetItemName.isEmpty() || maxPrice <= 0) {
+        if (!activeSnipe || targetItemName.isEmpty() || maxPrice <= 0 || targetItem == null) {
             state = State.SCANNING;
             pageTurns = 0;
             return;
@@ -90,12 +95,14 @@ public class AutoRynek extends Module {
         int syncId = screen.getScreenHandler().syncId;
 
         // === EKRAN POTWIERDZENIA ===
-        if (lowerTitle.contains("zakup") || lowerTitle.contains("potwierdz") || lowerTitle.contains("confirm")) {
+        if (lowerTitle.contains("zakup") || lowerTitle.contains("potwierdz") || lowerTitle.contains("confirm")
+                || lowerTitle.contains("czy na pewno") || lowerTitle.contains("potwierdzenie")) {
             Slot confirmSlot = findConfirmSlot(screen);
             if (confirmSlot != null) {
                 mc.interactionManager.clickSlot(syncId, confirmSlot.id, 0, SlotActionType.PICKUP, mc.player);
-                cooldown = baseDelay + 2;
+                cooldown = baseDelay + 3;
                 state = State.SCANNING;
+                // nie wyłączamy activeSnipe – może być więcej ofert
             }
             return;
         }
@@ -109,10 +116,27 @@ public class AutoRynek extends Module {
             if (!slot.hasStack()) continue;
 
             ItemStack stack = slot.getStack();
+
+            // 1. Musi być dokładnie ten sam Item
+            if (stack.getItem() != targetItem) continue;
+
+            // 2. Nazwa musi się zgadzać
             String cleanStackName = Formatting.strip(stack.getName().getString());
             if (cleanStackName == null) continue;
-
             if (!cleanStackName.trim().equalsIgnoreCase(targetItemName)) continue;
+
+            // 3. Opcjonalnie: fragment lore
+            if (!requiredLoreFragment.isEmpty()) {
+                boolean loreOk = false;
+                for (Text line : stack.getTooltip(mc.player, TooltipContext.BASIC)) {
+                    String raw = Formatting.strip(line.getString());
+                    if (raw != null && raw.toLowerCase().contains(requiredLoreFragment.toLowerCase())) {
+                        loreOk = true;
+                        break;
+                    }
+                }
+                if (!loreOk) continue;
+            }
 
             double price = extractPrice(mc, stack);
             if (price > 0 && price <= maxPrice && price < bestPrice) {
@@ -123,14 +147,15 @@ public class AutoRynek extends Module {
 
         if (bestDeal != null) {
             mc.interactionManager.clickSlot(syncId, bestDeal.id, 0, SlotActionType.PICKUP, mc.player);
-            cooldown = baseDelay + 2;
+            cooldown = baseDelay + 3;
             state = State.WAITING_CONFIRM;
             pageTurns = 0;
             return;
         }
 
         // === PRZECHODZENIE NA NASTĘPNĄ STRONĘ ===
-        Slot nextPageSlot = findNavSlot(screen, "następna strona", "nastepna strona", "next", "dalej");
+        Slot nextPageSlot = findNavSlot(screen,
+                "następna", "nastepna", "next", "dalej", ">>", "→", "›");
         if (nextPageSlot != null && pageTurns < maxPageTurns) {
             mc.interactionManager.clickSlot(syncId, nextPageSlot.id, 0, SlotActionType.PICKUP, mc.player);
             pageTurns++;
@@ -139,12 +164,23 @@ public class AutoRynek extends Module {
             return;
         }
 
-        // === WRACANIE NA PIERWSZĄ STRONĘ ===
-        Slot prevPageSlot = findNavSlot(screen, "poprzednia strona", "previous", "prev", "wstecz");
-        if (prevPageSlot != null && pageTurns > 0) {
-            mc.interactionManager.clickSlot(syncId, prevPageSlot.id, 0, SlotActionType.PICKUP, mc.player);
-            pageTurns = 0;
-            cooldown = baseDelay + 3;
+        // === WRACANIE NA PIERWSZĄ STRONĘ (gdy skończyły się strony) ===
+        if (pageTurns >= maxPageTurns) {
+            Slot firstPageSlot = findNavSlot(screen,
+                    "pierwsza", "first", "początek", "poczatek", "<<", "←");
+            if (firstPageSlot != null) {
+                mc.interactionManager.clickSlot(syncId, firstPageSlot.id, 0, SlotActionType.PICKUP, mc.player);
+                pageTurns = 0;
+                cooldown = baseDelay + 4;
+            } else {
+                // fallback – klikaj poprzednią aż do początku
+                Slot prev = findNavSlot(screen, "poprzednia", "previous", "prev", "wstecz", "<<");
+                if (prev != null) {
+                    mc.interactionManager.clickSlot(syncId, prev.id, 0, SlotActionType.PICKUP, mc.player);
+                    pageTurns = Math.max(0, pageTurns - 1);
+                    cooldown = baseDelay + 2;
+                }
+            }
         }
     }
 
@@ -157,7 +193,8 @@ public class AutoRynek extends Module {
 
             String lower = name.toLowerCase();
             if (lower.contains("potwierdz") || lower.contains("kup") || lower.contains("tak")
-                    || lower.contains("akceptuj") || lower.contains("confirm") || lower.contains("yes")) {
+                    || lower.contains("akceptuj") || lower.contains("confirm") || lower.contains("yes")
+                    || lower.contains("zatwierdź") || lower.contains("zatwierdz")) {
                 return slot;
             }
         }
@@ -173,7 +210,7 @@ public class AutoRynek extends Module {
 
             String lower = name.toLowerCase();
             for (String kw : keywords) {
-                if (lower.contains(kw)) {
+                if (lower.contains(kw.toLowerCase())) {
                     return slot;
                 }
             }
@@ -188,7 +225,7 @@ public class AutoRynek extends Module {
             if (raw == null) continue;
 
             String lower = raw.toLowerCase();
-            if (!lower.contains("cena") && !lower.contains("koszt") && !lower.contains("$")) continue;
+            if (!lower.contains("cena") && !lower.contains("koszt") && !lower.contains("$") && !lower.contains("price")) continue;
 
             Matcher parenMatcher = EXACT_PAREN_PATTERN.matcher(raw);
             if (parenMatcher.find()) {

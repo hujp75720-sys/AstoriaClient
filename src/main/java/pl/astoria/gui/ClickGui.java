@@ -4,229 +4,211 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.text.Text;
-import org.lwjgl.glfw.GLFW;
-import pl.astoria.AstoriaClient;
-import pl.astoria.ConfigManager;
-import pl.astoria.Hud;
 import pl.astoria.module.Module;
+import pl.astoria.module.ModuleManager; // dostosuj do swojej klasy
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
+import java.util.Locale;
 
-public class ClickGui extends Screen {
-    private static final int ACC = 0xFFA855F7, EDGE = 0xFF8B6BE0, BG = 0xFF181820, SIDE = 0xFF121218,
-            CARD = 0xFF211F2C, SEL = 0xFF2B2640;
-    private static final String[] CATS = {"Combat", "Render", "Utility"};
-    private static final net.minecraft.util.Identifier LOGO = new net.minecraft.util.Identifier("astoria", "icon.png");
-    private static int cat = 0;
-    private int x, y, pw = 460, ph = 280, sw = 120;
-    private Module listening = null;
+public class AstoriaClickGui extends Screen {
 
-    private boolean searching = false;
-    private final StringBuilder query = new StringBuilder();
-    private final Map<Module, Float> anims = new HashMap<>();
+    private final List<CategoryButton> categories = new ArrayList<>();
+    private CategoryButton selectedCategory;
+    private final List<ModuleButton> moduleButtons = new ArrayList<>();
+    private String search = "";
+    private int scroll;
 
-    public ClickGui() { super(Text.literal("AstoriaClient")); }
+    // Kolory dokładnie w stylu screena
+    private static final int BG_DARK       = 0xFF0F0F14;
+    private static final int BG_PANEL      = 0xFF16161D;
+    private static final int BG_SIDEBAR    = 0xFF121218;
+    private static final int ACCENT        = 0xFFB44AFF; // fiolet
+    private static final int ACCENT_HOVER  = 0xFFC96BFF;
+    private static final int TEXT_WHITE    = 0xFFFFFFFF;
+    private static final int TEXT_GRAY     = 0xFFAAAAAA;
+    private static final int TOGGLE_OFF    = 0xFF2A2A35;
+    private static final int TOGGLE_ON     = 0xFFB44AFF;
 
-    private List<Module> list() {
-        List<Module> l = new ArrayList<>();
-        String q = query.toString().toLowerCase();
-        for (Module m : AstoriaClient.modules.all) {
-            if (!q.isEmpty()) {
-                if (m.name.toLowerCase().contains(q)) l.add(m);
-            } else if (m.category.equals(CATS[cat])) l.add(m);
-        }
-        return l;
+    public AstoriaClickGui() {
+        super(Text.literal("Astoria"));
+        
+        // Kategorie (dostosuj nazwy do swoich)
+        categories.add(new CategoryButton("Combat", "⚔"));
+        categories.add(new CategoryButton("Render", "👁"));
+        categories.add(new CategoryButton("Utility", "🔧"));
+        categories.add(new CategoryButton("Configi", "⚙"));
+        categories.add(new CategoryButton("Interfejs", "🖥"));
+        categories.add(new CategoryButton("Znajomi", "👥"));
+
+        selectedCategory = categories.get(0);
+        rebuildModules();
     }
 
-    private static int lerp(int a, int b, float t) {
-        int r = (int) (((a >> 16) & 255) * (1 - t) + ((b >> 16) & 255) * t);
-        int gr = (int) (((a >> 8) & 255) * (1 - t) + ((b >> 8) & 255) * t);
-        int bl = (int) ((a & 255) * (1 - t) + (b & 255) * t);
-        return 0xFF000000 | (r << 16) | (gr << 8) | bl;
-    }
-
-    private void toggleSwitch(DrawContext g, int tx, int ty, float a) {
-        int w = 28, h = 14;
-        Ui.rr(g, tx, ty, tx + w, ty + h, 7, lerp(0xFF2E2B3B, 0xFF9D5CF6, a));
-        int kx = tx + 2 + (int) (14 * a);
-        Ui.rr(g, kx, ty + 2, kx + 10, ty + 12, 5, 0xFFFFFFFF);
-    }
-
-    private void sideItem(DrawContext g, String name, int ry, boolean sel) {
-        if (sel) {
-            Ui.glow(g, x + 8, ry, x + sw - 8, ry + 24, 5, 0xA855F7);
-            Ui.rrBorder(g, x + 8, ry, x + sw - 8, ry + 24, 5, EDGE, SEL);
-            Ui.rr(g, x + sw - 18, ry + 10, x + sw - 14, ry + 14, 2, ACC);
-        }
-        Icons.draw(g, name, x + 14, ry + 6, 0xFFC4B5FD);
-        g.drawText(textRenderer, name, x + 32, ry + 8, sel ? 0xFFFFFFFF : 0xFFB0A9C0, false);
-    }
-
-    private int sbX1() { return x + pw - 14 - 130; }
-    private int sbY1() { return y + 9; }
-    private int sbX2() { return x + pw - 14; }
-    private int sbY2() { return y + 27; }
-
-    @Override
-    public void render(DrawContext g, int mx, int my, float d) {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        x = (width - pw) / 2; y = (height - ph) / 2;
-        Ui.glow(g, x, y, x + pw, y + ph, 8, 0xA855F7);
-        Ui.rrBorder(g, x, y, x + pw, y + ph, 8, EDGE, BG);
-        Ui.rr(g, x + 1, y + 1, x + sw, y + ph - 1, 7, SIDE);
-        g.fill(x + sw - 8, y + 1, x + sw, y + ph - 1, SIDE);
-
-        g.drawTexture(LOGO, x + 10, y + 10, 24, 24, 0f, 0f, 128, 128, 128, 128);
-        g.drawText(textRenderer, "Astoria", x + 42, y + 12, 0xFFFFFFFF, true);
-        g.drawText(textRenderer, "1.20.1", x + 42, y + 24, 0xFF8F88A0, false);
-
-        boolean inSearch = query.length() > 0;
-        for (int i = 0; i < CATS.length; i++) sideItem(g, CATS[i], y + 46 + i * 28, i == cat && !inSearch);
-        int by = y + 46 + CATS.length * 28 + 6;
-        g.fill(x + 12, by - 4, x + sw - 12, by - 3, 0xFF2A2636);
-        sideItem(g, "Configi", by, false);
-        sideItem(g, "Interfejs", by + 28, false);
-        sideItem(g, "Znajomi", by + 56, false);
-
-        var tex = mc.player != null ? mc.player.getSkinTexture() : null;
-        if (tex != null) {
-            g.drawTexture(tex, x + 10, y + ph - 34, 24, 24, 8f, 8f, 8, 8, 64, 64);
-            g.drawTexture(tex, x + 10, y + ph - 34, 24, 24, 40f, 8f, 8, 8, 64, 64);
-        }
-        g.drawText(textRenderer, mc.getSession().getUsername(), x + 40, y + ph - 32, 0xFFFFFFFF, false);
-        g.drawText(textRenderer, "Astoria Client", x + 40, y + ph - 21, 0xFFA78BFA, false);
-
-        int cx = x + sw + 14;
-        String crumb = inSearch ? "Astoria  >  Szukaj" : "Astoria  >  " + CATS[cat];
-        g.drawText(textRenderer, crumb, cx, y + 14, 0xFF8F88A0, false);
-
-        int sx1 = sbX1(), sy1 = sbY1(), sx2 = sbX2(), sy2 = sbY2();
-        if (searching) Ui.glow(g, sx1, sy1, sx2, sy2, 6, 0xA855F7);
-        Ui.rrBorder(g, sx1, sy1, sx2, sy2, 6, searching ? ACC : 0xFF3A3550, 0xFF1A1826);
-        if (query.length() == 0 && !searching) {
-            g.drawText(textRenderer, "Szukaj... Ctrl+F", sx1 + 8, sy1 + 5, 0xFF6F6A80, false);
-        } else {
-            String shown = query.toString();
-            while (textRenderer.getWidth(shown) > (sx2 - sx1 - 16) && shown.length() > 0) shown = shown.substring(1);
-            boolean blink = searching && (System.currentTimeMillis() / 500) % 2 == 0;
-            g.drawText(textRenderer, shown + (blink ? "_" : ""), sx1 + 8, sy1 + 5, 0xFFFFFFFF, false);
-        }
-
-        List<Module> mods = list();
-        int active = 0;
-        int ry = y + 34;
-        for (Module m : mods) {
-            if (m.enabled) active++;
-
-            float a = anims.getOrDefault(m, m.enabled ? 1f : 0f);
-            float t = m.enabled ? 1f : 0f;
-            a += (t - a) * 0.25f;
-            if (Math.abs(t - a) < 0.01f) a = t;
-            anims.put(m, a);
-
-            if (m.enabled) Ui.rrBorder(g, cx, ry, x + pw - 14, ry + 28, 5, 0xFF6D4FC2, CARD);
-            else Ui.rr(g, cx, ry, x + pw - 14, ry + 28, 5, CARD);
-            Icons.draw(g, m.name, cx + 10, ry + 8, 0xFFC4B5FD);
-            g.drawText(textRenderer, m.name, cx + 30, ry + 10, m.enabled ? 0xFFFFFFFF : 0xFFB0A9C0, false);
-
-            String k = listening == m ? "..." : Hud.keyName(m.key);
-            int kw = Math.max(26, textRenderer.getWidth(k) + 12);
-            int kx = x + pw - 14 - 8 - kw;
-            if (listening == m) Ui.glow(g, kx, ry + 5, kx + kw, ry + 23, 4, 0xA855F7);
-            Ui.rrBorder(g, kx, ry + 5, kx + kw, ry + 23, 4, listening == m ? ACC : EDGE, 0xFF1A1826);
-            g.drawText(textRenderer, k, kx + (kw - textRenderer.getWidth(k)) / 2, ry + 10, 0xFFFFFFFF, false);
-
-            toggleSwitch(g, kx - 10 - 28, ry + 7, a);
-            ry += 34;
-        }
-
-        String foot = mods.size() + " modułów  •  " + active + " aktywne";
-        g.fill(x + sw + 1, y + ph - 22, x + pw - 1, y + ph - 21, 0xFF2A2636);
-        g.drawText(textRenderer, foot, x + pw - 14 - textRenderer.getWidth(foot), y + ph - 14, 0xFF8F88A0, false);
-
-        super.render(g, mx, my, d);
-    }
-
-    @Override
-    public boolean mouseClicked(double mx, double my, int btn) {
-        listening = null;
-
-        if (mx >= sbX1() && mx <= sbX2() && my >= sbY1() && my <= sbY2()) {
-            searching = true;
-            return true;
-        }
-        searching = false;
-
-        for (int i = 0; i < CATS.length; i++) {
-            int ry = y + 46 + i * 28;
-            if (mx >= x + 8 && mx <= x + sw - 8 && my >= ry && my <= ry + 24) {
-                cat = i;
-                query.setLength(0);
-                return true;
+    private void rebuildModules() {
+        moduleButtons.clear();
+        // Tutaj pobierasz moduły z Managera
+        // Przykład:
+        /*
+        for (Module m : ModuleManager.getModules()) {
+            if (m.getCategory().equalsIgnoreCase(selectedCategory.name)) {
+                if (search.isEmpty() || m.getName().toLowerCase(Locale.ROOT).contains(search.toLowerCase(Locale.ROOT))) {
+                    moduleButtons.add(new ModuleButton(m));
+                }
             }
         }
-        int by = y + 46 + CATS.length * 28 + 6;
-        if (mx >= x + 8 && mx <= x + sw - 8) {
-            if (my >= by && my <= by + 24) { client.setScreen(new ConfigScreen(this)); return true; }
-            if (my >= by + 28 && my <= by + 52) { client.setScreen(new HudEditor()); return true; }
-            if (my >= by + 56 && my <= by + 80) { client.setScreen(new FriendsScreen(this)); return true; }
+        */
+    }
+
+    @Override
+    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+        // Tło
+        context.fill(0, 0, width, height, 0xCC000000);
+
+        int panelW = 520;
+        int panelH = 340;
+        int x = (width - panelW) / 2;
+        int y = (height - panelH) / 2;
+
+        // Główny panel
+        fillRounded(context, x, y, x + panelW, y + panelH, 12, BG_PANEL);
+
+        // Sidebar
+        fillRounded(context, x, y, x + 140, y + panelH, 12, BG_SIDEBAR);
+        // przycięcie prawego rogu sidebara
+        context.fill(x + 120, y, x + 140, y + panelH, BG_SIDEBAR);
+
+        // Logo
+        context.drawText(textRenderer, "A", x + 18, y + 18, ACCENT, false);
+        context.drawText(textRenderer, "Astoria", x + 36, y + 18, TEXT_WHITE, false);
+        context.drawText(textRenderer, "1.20.1", x + 36, y + 30, TEXT_GRAY, false);
+
+        // Kategorie
+        int catY = y + 60;
+        for (CategoryButton cat : categories) {
+            boolean selected = cat == selectedCategory;
+            boolean hovered = mouseX >= x + 10 && mouseX <= x + 130 && mouseY >= catY && mouseY <= catY + 28;
+
+            if (selected) {
+                fillRounded(context, x + 8, catY, x + 132, catY + 28, 8, ACCENT);
+            } else if (hovered) {
+                fillRounded(context, x + 8, catY, x + 132, catY + 28, 8, 0x33FFFFFF);
+            }
+
+            int color = selected ? 0xFF1A1A22 : TEXT_WHITE;
+            context.drawText(textRenderer, cat.icon + "  " + cat.name, x + 18, catY + 9, color, false);
+            catY += 34;
         }
-        int cx = x + sw + 14, ry = y + 34;
-        for (Module m : list()) {
-            if (mx >= cx && mx <= x + pw - 14 && my >= ry && my <= ry + 28) {
-                String k = Hud.keyName(m.key);
-                int kw = Math.max(26, textRenderer.getWidth(k) + 12);
-                int kx = x + pw - 14 - 8 - kw;
-                if (mx >= kx && mx <= kx + kw) { if (btn == 1) m.key = -1; else listening = m; }
-                else if (btn == 0) m.toggle();
-                else if (btn == 1) client.setScreen(new SettingsScreen(this, m));
+
+        // Prawa strona - nagłówek
+        context.drawText(textRenderer, "Astoria  >  " + selectedCategory.name, x + 160, y + 18, TEXT_GRAY, false);
+
+        // Search bar
+        fillRounded(context, x + 160, y + 38, x + panelW - 20, y + 58, 6, 0xFF1E1E28);
+        context.drawText(textRenderer, search.isEmpty() ? "Szukaj..." : search, x + 170, y + 44, search.isEmpty() ? TEXT_GRAY : TEXT_WHITE, false);
+
+        // Lista modułów
+        int modY = y + 75;
+        for (ModuleButton btn : moduleButtons) {
+            if (modY > y + panelH - 40) break;
+
+            boolean hovered = mouseX >= x + 155 && mouseX <= x + panelW - 20 && mouseY >= modY && mouseY <= modY + 32;
+
+            fillRounded(context, x + 155, modY, x + panelW - 20, modY + 32, 8, hovered ? 0xFF1E1E28 : 0xFF191922);
+
+            // Nazwa
+            context.drawText(textRenderer, btn.module.getName(), x + 170, modY + 11, TEXT_WHITE, false);
+
+            // Toggle
+            int toggleX = x + panelW - 70;
+            int toggleY = modY + 8;
+            boolean enabled = btn.module.isEnabled();
+
+            fillRounded(context, toggleX, toggleY, toggleX + 40, toggleY + 16, 8, enabled ? TOGGLE_ON : TOGGLE_OFF);
+            // kółko
+            int circleX = enabled ? toggleX + 24 : toggleX + 4;
+            context.fill(circleX, toggleY + 3, circleX + 10, toggleY + 13, 0xFFFFFFFF);
+
+            // BRAK / opis
+            context.drawText(textRenderer, "BRAK", x + panelW - 110, modY + 11, TEXT_GRAY, false);
+
+            modY += 38;
+        }
+
+        // Dolny pasek
+        fillRounded(context, x, y + panelH - 36, x + panelW, y + panelH, 12, 0xFF0D0D12);
+        context.fill(x, y + panelH - 36, x + panelW, y + panelH - 24, 0xFF0D0D12); // prostokąt
+
+        context.drawText(textRenderer, "anoikk", x + 20, y + panelH - 24, TEXT_WHITE, false);
+        context.drawText(textRenderer, "Astoria Client", x + 20, y + panelH - 14, TEXT_GRAY, false);
+        context.drawText(textRenderer, moduleButtons.size() + " modułów  •  0 aktywne", x + panelW - 160, y + panelH - 20, TEXT_GRAY, false);
+
+        super.render(context, mouseX, mouseY, delta);
+    }
+
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        int panelW = 520;
+        int panelH = 340;
+        int x = (width - panelW) / 2;
+        int y = (height - panelH) / 2;
+
+        // Kategorie
+        int catY = y + 60;
+        for (CategoryButton cat : categories) {
+            if (mouseX >= x + 10 && mouseX <= x + 130 && mouseY >= catY && mouseY <= catY + 28) {
+                selectedCategory = cat;
+                rebuildModules();
                 return true;
             }
-            ry += 34;
+            catY += 34;
         }
-        return super.mouseClicked(mx, my, btn);
+
+        // Toggle modułów
+        int modY = y + 75;
+        for (ModuleButton btn : moduleButtons) {
+            if (mouseX >= x + 155 && mouseX <= x + panelW - 20 && mouseY >= modY && mouseY <= modY + 32) {
+                btn.module.toggle();
+                return true;
+            }
+            modY += 38;
+        }
+
+        return super.mouseClicked(mouseX, mouseY, button);
     }
 
     @Override
-    public boolean charTyped(char chr, int mods) {
-        if (searching && chr >= 32 && chr != 127) {
-            if (query.length() < 24) query.append(chr);
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (keyCode == 256) { // ESC
+            close();
             return true;
         }
-        return super.charTyped(chr, mods);
+        return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
-    @Override
-    public boolean keyPressed(int key, int scan, int mods) {
-        if (key == GLFW.GLFW_KEY_F && (mods & GLFW.GLFW_MOD_CONTROL) != 0) {
-            searching = true;
-            listening = null;
-            return true;
-        }
-        if (searching) {
-            if (key == GLFW.GLFW_KEY_ESCAPE) { searching = false; query.setLength(0); }
-            else if (key == GLFW.GLFW_KEY_ENTER) searching = false;
-            else if (key == GLFW.GLFW_KEY_BACKSPACE && query.length() > 0) query.deleteCharAt(query.length() - 1);
-            return true;
-        }
-        if (listening != null) {
-            if (key == GLFW.GLFW_KEY_ESCAPE) { }
-            else if (key == GLFW.GLFW_KEY_BACKSPACE || key == GLFW.GLFW_KEY_DELETE) listening.key = -1;
-            else listening.key = key;
-            listening = null;
-            return true;
-        }
-        if (AstoriaClient.openGui.matchesKey(key, scan)) {
-            if (System.currentTimeMillis() - AstoriaClient.lastOpen < 400) client.setScreen(new HudEditor());
-            else close();
-            return true;
-        }
-        return super.keyPressed(key, scan, mods);
+    // Proste zaokrąglone prostokąty (na 1.20.1 / 1.21)
+    private void fillRounded(DrawContext ctx, int x1, int y1, int x2, int y2, int radius, int color) {
+        ctx.fill(x1 + radius, y1, x2 - radius, y2, color);
+        ctx.fill(x1, y1 + radius, x2, y2 - radius, color);
+        // rogi (proste)
+        ctx.fill(x1, y1, x1 + radius, y1 + radius, color);
+        ctx.fill(x2 - radius, y1, x2, y1 + radius, color);
+        ctx.fill(x1, y2 - radius, x1 + radius, y2, color);
+        ctx.fill(x2 - radius, y2 - radius, x2, y2, color);
     }
 
-    @Override public void removed() { ConfigManager.save("default"); }
-    @Override public boolean shouldPause() { return false; }
+    private static class CategoryButton {
+        String name, icon;
+        CategoryButton(String name, String icon) {
+            this.name = name;
+            this.icon = icon;
+        }
+    }
+
+    private static class ModuleButton {
+        Module module;
+        ModuleButton(Module m) {
+            this.module = m;
+        }
+    }
 }
